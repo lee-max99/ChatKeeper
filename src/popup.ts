@@ -51,8 +51,8 @@ async function poll(): Promise<void> {
     await request('CK_CHECK');
     phase = '生成文件…';setBusy(true); setStatus('正在生成导出文件…');
     let data = { ...job.data, title: title.value.trim() || job.data.title, exportedAt: new Date().toISOString() };
-    if (data.messages.some(message => message.images?.length)) {
-      phase = '保存图片…';setBusy(true,true); setStatus('正在保存聊天图片…');
+    if (data.messages.some(message => message.images?.length || message.uiSource)) {
+      phase = '保存图文…';setBusy(true,true); setStatus('正在保存图表、卡片与图片…');
       const result = await chrome.tabs.sendMessage(tabId!, {type:'CK_IMAGES',ids:data.messages.map(message => message.id)});
       if (!result?.ok || !result.data) throw new Error(result?.error || '图片读取失败，请重试。');
       data = {...data,messages:result.data.messages,warnings:result.data.warnings};

@@ -3,6 +3,23 @@ import { renderHtml } from '../src/exporters';
 import readerScript from '../src/reader.js?raw';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+it('defaults to questions only and expands answer headings independently of navigation',()=>{
+ vi.stubGlobal('matchMedia',()=>({matches:false,addEventListener(){}}));
+ const output=renderHtml({title:'目录',url:'https://chatgpt.com/c/test',exportedAt:'2026-11-27',warnings:[],messages:[{id:'q',role:'user',stable:true,html:'<p>很长的提问文字</p>'},{id:'a',role:'assistant',stable:true,html:'<h2>回答章节</h2><p>正文</p>'}]});
+ document.body.innerHTML=new DOMParser().parseFromString(output,'text/html').body.innerHTML;
+ document.querySelectorAll<HTMLElement>('article').forEach(node=>{node.scrollIntoView=()=>{};});new Function(readerScript)();
+ expect(document.querySelector('.subheading')?.hasAttribute('hidden')).toBe(true);
+ expect(document.querySelector('.question-text')?.textContent).toBe('很长的提问文字');
+ expect(document.querySelector('.search-meta')).toBeNull();
+ expect(document.querySelector('#previous-match,#next-match')).toBeNull();
+ const toggle=document.querySelector<HTMLButtonElement>('.outline-expand')!;
+ toggle.click();expect(document.querySelector('.subheading')?.hasAttribute('hidden')).toBe(false);
+ toggle.click();expect(document.querySelector('.subheading')?.hasAttribute('hidden')).toBe(true);
+ const input=document.querySelector<HTMLInputElement>('#reader-search')!;input.value='正文';input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+ expect(document.querySelector('.subheading')?.hasAttribute('hidden')).toBe(true);
+ toggle.click();expect(document.querySelector('.subheading')?.hasAttribute('hidden')).toBe(false);
+ document.getElementById('clear-search')!.click();expect(toggle.getAttribute('aria-expanded')).toBe('true');
+});
 it('keeps SVG labels intact during search and reveals matching chart data', async () => {
   vi.useFakeTimers();vi.stubGlobal('matchMedia',() => ({matches:false,addEventListener(){}}));
   const output = renderHtml({title:'图表搜索',url:'https://chatgpt.com/c/one',exportedAt:'2026-10-17',warnings:[],messages:[{id:'a',role:'assistant',stable:true,html:'<svg viewBox="0 0 100 100"><text x="0" y="20">泵组故障</text></svg><details><summary>查看数据</summary><p>泵组故障 26</p></details>'}]});

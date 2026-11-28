@@ -12,8 +12,22 @@
     return group;
   });
   const menu = document.getElementById('menu-toggle');
-  const previous = document.getElementById('previous-match');
-  const next = document.getElementById('next-match');
+  const expandedQuestions = new Set();
+  const headingRows = Array.from(document.querySelectorAll('#outline .subheading'));
+  const refreshOutline = () => links.forEach(link => {
+    const row = link.closest('li');const target = document.getElementById(link.hash.slice(1));
+    row.hidden = Boolean(target?.closest('article')?.hidden) || row.classList.contains('subheading') && !expandedQuestions.has(row.dataset.question);
+  });
+  document.querySelectorAll('.outline-expand').forEach(button => {
+    const id = button.dataset.question;
+    button.hidden = !headingRows.some(row => row.dataset.question === id);
+    button.addEventListener('click', () => {
+      const open = !expandedQuestions.has(id);
+      if (open) expandedQuestions.add(id);else expandedQuestions.delete(id);
+      button.setAttribute('aria-expanded', String(open));button.setAttribute('aria-label',open ? '收起回答标题' : '展开回答标题');
+      refreshOutline();
+    });
+  });
   let matches = [];
   let selected = -1;
   let timer;
@@ -31,7 +45,6 @@
   window.matchMedia('(max-width: 800px)').addEventListener('change', () => setOpen(!mobile()));
   function updateCounter() {
     counter.textContent = search.value.trim() ? `${selected + 1} / ${matches.length} 条匹配` : `${articles.length} 条消息`;
-    previous.disabled = next.disabled = matches.length === 0;
   }
   function select(index) {
     if (!matches.length) return;
@@ -79,10 +92,7 @@
         });
       }
     });
-    links.forEach(link => {
-      const target = document.getElementById(link.hash.slice(1));
-      link.closest('li').hidden = Boolean(target?.closest('article')?.hidden);
-    });
+    refreshOutline();
     selected = matches.length ? 0 : -1;
     empty.hidden = !query || matches.length > 0;
     updateCounter();
@@ -96,8 +106,6 @@
     else select(selected + (event.shiftKey ? -1 : 1));
   });
   document.getElementById('clear-search').addEventListener('click', () => { clearTimeout(timer); search.value = ''; filter(); search.focus(); });
-  previous.addEventListener('click', () => select(selected - 1));
-  next.addEventListener('click', () => select(selected + 1));
   document.addEventListener('keydown', event => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setOpen(true); search.focus(); }
     if (event.key === 'Escape') { if (search.value) { clearTimeout(timer); search.value = ''; filter(); } else if (mobile()) setOpen(false); }

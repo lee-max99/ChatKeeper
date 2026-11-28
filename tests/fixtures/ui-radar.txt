@@ -1,0 +1,26 @@
+## 计算坐标的示意图
+
+<box border padding={3}>
+<text weight="bold">不同群体的认知行为特征</text>
+<text color="secondary" size="sm">模拟数据，仅用于导出兼容测试，并非真实发现</text>
+{@const axes = ["机制导向","关键证据","反证搜索","动态更新","风险优先","时间意识"]}
+<svg viewBox="0 0 640 480" width="100%">
+{#each [1,2,3,4,5] as level}
+{@const r = level * 32}
+<polygon points={`${320},${245-r} ${320+r*0.8660254},${245-r/2} ${320+r*0.8660254},${245+r/2} ${320},${245+r} ${320-r*0.8660254},${245+r/2} ${320-r*0.8660254},${245-r/2}`} fill="none" stroke="#dddddd"/>
+{/each}
+{#each axes as label,i}
+{@const angle = i * Math.PI / 3 - Math.PI / 2}
+<line x1="320" y1="245" x2={320+160*Math.cos(angle)} y2={245+160*Math.sin(angle)} stroke="#dddddd"/>
+<text x={320+205*Math.cos(angle)} y={245+205*Math.sin(angle)} text-anchor="middle" font-size="14" fill="#555555">{label}</text>
+{/each}
+<polygon points="320,95 450,170 445,317 320,385 190,320 185,167" fill="#19a999" fill-opacity="0.1" stroke="#19a999" stroke-width="3"/>
+<polygon points="320,140 415,190 400,291 320,325 235,294 230,193" fill="#e5a13d" fill-opacity="0.1" stroke="#e5a13d" stroke-width="3"/>
+</svg>
+</box>
+
+## 数据雷达图
+
+<Chart content={{"chartType":"radar","xKey":"axis","yAxisMin":0,"yAxisMax":5,"series":[{"dataKey":"expert","label":"资深专家","color":"#19a999"},{"dataKey":"junior","label":"低年资医生","color":"#e5a13d"}],"data":[{"axis":"机制导向","expert":5,"junior":3},{"axis":"关键证据","expert":5,"junior":4},{"axis":"反证搜索","expert":4,"junior":2},{"axis":"动态更新","expert":5,"junior":2},{"axis":"风险优先","expert":4,"junior":3},{"axis":"时间意识","expert":5,"junior":3}],"meta":{"footer":"测试数据，保留原始数值与数据表"}}}/>
+
+图后正文应完整保留。

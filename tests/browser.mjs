@@ -487,6 +487,166 @@ try {
   await fidelity.close();await context.setOffline(false);
   report.push('Reported layout cases: compact severity badges, six tuple/index flow stages with five arrows, and seven proportional bars render offline on desktop/mobile; chart data remains searchable without altering SVG.');
 
+  payload = shortConversation();payload.mapping['assistant-2'].message.content.parts = [await readFile('tests/fixtures/ui-radar.txt','utf8')];
+  popup = await openPopup();const radarMd = await download(popup,'md');const radarHtml = await download(popup,'html');await popup.close();
+  assert.match(radarMd.content,/风险优先/);assert.match(radarMd.content,/\| 机制导向 \| 5 \| 3 \|/);
+  assert.doesNotMatch(radarMd.content,/@const|#each|Math\.|动态模板/);
+  await writeFile('artifacts/ui-radar-export.html',radarHtml.content);
+  const radar = await context.newPage();const radarOutgoing = [];
+  radar.on('request',request => {if (/^https?:/.test(request.url())) radarOutgoing.push(request.url());});
+  await context.setOffline(true);await radar.goto(`file:///${resolve('artifacts/ui-radar-export.html').replaceAll('\\','/')}`);
+  const radarBody = radar.locator('.message.assistant .body').last();
+  assert.equal(await radarBody.locator('.ck-static-svg polygon').count(),7);
+  assert.equal(await radarBody.locator('.ck-static-svg line').count(),6);
+  assert.equal(await radarBody.locator('.ck-chart-radar').count(),2);
+  assert.equal(await radarBody.locator('.ck-static-svg line').first().evaluate(node => Number(node.getAttribute('y2'))),85);
+  assert.equal(await radarBody.locator('.ck-chart-radar').first().getAttribute('data-values'),'5,5,4,5,4,5');
+  assert.ok(await radarBody.locator('svg polygon').evaluateAll(nodes => nodes.every(node => {const bounds = node.getBBox();return bounds.width > 0 && bounds.height > 0 && !/NaN|undefined|\{|\}/.test(node.getAttribute('points'));})));
+  assert.match(await radarBody.textContent(),/图后正文应完整保留/);
+  await radarBody.screenshot({path:'artifacts/ui-radar-desktop.png'});
+  await radar.setViewportSize({width:390,height:844});
+  assert.ok(await radar.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(await radarBody.locator('.ck-chart-scroll').evaluate(node => node.scrollWidth > node.clientWidth));
+  await radarBody.screenshot({path:'artifacts/ui-radar-mobile.png'});
+  assert.deepEqual(radarOutgoing,[]);await radar.close();await context.setOffline(false);
+  report.push('Calculated SVG radar rings/spokes and numeric radar series survive real downloads and offline desktop/mobile rendering; no unresolved template syntax, lost geometry or outgoing requests. Synthetic fixture, not the user original.');
+
+  payload = shortConversation();payload.title = 'Live2D 制作工具';
+  payload.mapping['assistant-2'].message.content.parts = ['## 制作 Live2D 模型需要什么软件？\n\n'+['Live2D Cubism Editor','CLIP STUDIO PAINT','Adobe Photoshop'].map((name,i) => `<row><Image ${i === 0 ? 'src="https://images.oaiusercontent.com/original.png"' : ''} alt="${name} 截图"/><column><text>**${i+1}. <Entity label="${name}"/>**</text>${i === 0 ? '<badge color="success">核心软件</badge>' : ''}<text>负责模型绑定、绘画与文件整理。</text><Link href="https://example.test/docs">官方网站 ↗</Link></column></row>\n\n<divider/>`).join('\n')];
+  popup = await openPopup();const polished = await download(popup,'html');await popup.close();
+  await writeFile('artifacts/document-polish-0.7.8.html',polished.content);
+  const polish = await context.newPage();await context.setOffline(true);await polish.goto(`file:///${polished.path.replaceAll('\\','/')}`);
+  const polishBody = polish.locator('.message.assistant .body').last();
+  assert.equal(await polishBody.locator('strong').count(),3);
+  assert.equal(await polishBody.locator('.ck-media img').count(),1);
+  assert.doesNotMatch(await polishBody.textContent(),/\*\*|交互内容无法完整离线还原/);
+  assert.doesNotMatch(polished.content,/已按此会话保存的当前版本导出|交互组件已保存为静态内容|部分交互或特殊内容已转为文字说明/);
+  const mediaBox = await polishBody.locator('.ck-media').first().boundingBox();const columnBox = await polishBody.locator('.ck-media + .ck-column').first().boundingBox();
+  assert.ok(mediaBox.width <= 134 && columnBox.width > 500);
+  assert.ok(await polish.locator('.outline .question a').first().evaluate(node => Number(getComputedStyle(node).fontWeight) >= 600));
+  assert.notEqual(await polish.locator('.sidebar').evaluate(node => getComputedStyle(node).backgroundColor),await polish.locator('body').evaluate(node => getComputedStyle(node).backgroundColor));
+  assert.equal(await polish.locator('.search-meta,#previous-match,#next-match').count(),0);
+  assert.equal(await polish.locator('#outline .subheading:visible').count(),0);
+  const questionMetrics = await polish.locator('.question-text').first().evaluate(node => ({whiteSpace:getComputedStyle(node).whiteSpace,overflow:getComputedStyle(node).textOverflow,height:node.getBoundingClientRect().height,lineHeight:parseFloat(getComputedStyle(node).lineHeight)}));
+  assert.equal(questionMetrics.whiteSpace,'nowrap');assert.equal(questionMetrics.overflow,'ellipsis');assert.ok(questionMetrics.height<=questionMetrics.lineHeight+1);
+  const expand = polish.locator('.outline-expand:not([hidden])').first();await expand.click();assert.ok(await polish.locator('#outline .subheading:visible').count()>0);await expand.click();assert.equal(await polish.locator('#outline .subheading:visible').count(),0);
+  await polish.screenshot({path:'artifacts/document-polish-0.7.8-desktop.png',fullPage:true});
+  await polish.setViewportSize({width:390,height:844});await polish.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);assert.ok(await polish.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await polish.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().right <= 1 && document.querySelector('.content').getBoundingClientRect().left <= 1);
+  await polish.screenshot({path:'artifacts/document-polish-0.7.8-mobile.png',fullPage:true});
+  await polish.close();await context.setOffline(false);
+  report.push('Software-card export preserves bold inline entity titles, compact media columns, matched original image placement and safe fallback links; bold question navigation on distinct sidebar and mobile overflow verified.');
+
+  payload=shortConversation();payload.mapping['assistant-2'].message.content.parts=['{@body const [x,setX]=DIL.useState(1)}<text>{x.toFixed(3)}</text>'];
+  await source.reload();
+  await source.evaluate(()=>{document.querySelector('[data-message-id="assistant-2"]').innerHTML='<section style="border:1px solid rgb(180,190,200);padding:16px;border-radius:12px"><h2>GRPO 静态画面</h2><p>当前奖励 1.599</p><input type="range" value="0.8" min="0" max="2"><svg viewBox="0 0 200 120"><rect x="20" y="20" width="50" height="90" style="fill:rgb(0,120,255)"/></svg><button>重置权重</button></section>';});
+  popup=await openPopup();const snapshotHtml=await download(popup,'html');const snapshotMd=await download(popup,'md');await popup.close();
+  assert.match(snapshotMd.content,/1\.599/);assert.doesNotMatch(snapshotMd.content,/@body|toFixed|DIL.useState/);
+  const snapshot=await context.newPage();await context.setOffline(true);await snapshot.goto(`file:///${snapshotHtml.path.replaceAll('\\','/')}`);
+  const captured=snapshot.locator('.ck-rendered-ui');assert.equal(await captured.count(),1);assert.match(await captured.textContent(),/1\.599/);assert.equal(await captured.locator('input,button,script').count(),0);assert.equal(await captured.locator('svg rect').getAttribute('height'),'90');assert.equal(await captured.locator('svg rect').evaluate(node=>getComputedStyle(node).fill),'rgb(0, 120, 255)');
+  assert.ok(await snapshot.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Captured page dimensions stay within the reader');
+  await snapshot.screenshot({path:'artifacts/rendered-ui-static.png',fullPage:true});await snapshot.close();await context.setOffline(false);
+  report.push('Dynamic @body source uses the currently rendered matching message as inert HTML/Markdown, retaining current value, slider state and SVG geometry/colors without running source code.');
+
+  payload = shortConversation();
+  payload.mapping['assistant-2'].message.content.parts = ['<Box background="success-soft"><Text>P2P 直连</Text><Icon name="arrow-up-down"/></Box><ImageCard/><Citation/>'];
+  await source.evaluate(() => {
+    document.querySelector('[data-message-id="assistant-2"]').innerHTML = '<h2>远程控制架构</h2><div style="background-color:#e1f3eb;padding:12px"><strong>P2P 直连</strong><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15 M5 7l3-3 3 3 M16 20V5 M13 17l3 3 3-3" fill="none" stroke="#168840" stroke-width="2"/></svg></div><p><img alt="软件缩略图" src="https://images.oaiusercontent.com/original.png"></p><button aria-label="来源"><a href="https://example.test/source">官方资料</a></button>';
+  });
+  popup = await openPopup();const cards = await download(popup, 'html');await popup.close();
+  const cardReader = await context.newPage();const cardOutgoing = [];
+  cardReader.on('request', request => {if (/^https?:/.test(request.url())) cardOutgoing.push(request.url());});
+  await context.setOffline(true);await cardReader.goto(`file:///${cards.path.replaceAll('\\','/')}`);
+  const cardBody = cardReader.locator('.ck-rendered-ui');
+  assert.equal(await cardBody.count(),1);
+  assert.equal(await cardBody.locator('a[href="https://example.test/source"]').textContent(),'官方资料');
+  assert.equal(await cardBody.locator('svg path').evaluate(node=>getComputedStyle(node).stroke),'rgb(22, 136, 64)');
+  assert.equal(await cardBody.locator('strong').evaluate(node=>getComputedStyle(node.parentElement).backgroundColor),'rgb(225, 243, 235)');
+  assert.equal(await cardBody.locator('.ck-captured-media img').evaluate(node=>node.complete&&node.naturalWidth>0),true);
+  assert.doesNotMatch(await cardBody.textContent(),/交互内容无法完整离线还原/);
+  assert.deepEqual(cardOutgoing,[]);
+  await cardBody.screenshot({path:'artifacts/source-cards-offline.png'});await cardReader.close();await context.setOffline(false);
+  report.push('Static source links, embedded thumbnail, decorative colored SVG and panel background survive offline export through the toolbar.');
+
+  payload = longConversation(6);
+  payload.mapping.m1.message.content.parts = ['<Box><Text>历史图文卡片</Text><ImageCard/><Citation/><WebPreview/></Box>'];
+  payload.mapping.m3.message.content.parts = [await readFile('tests/fixtures/ui-radar.txt','utf8')];
+  payload.mapping.m5.message.content.parts = ['{@body const [value,setValue]=DIL.useState(1)}<Text>{value.toFixed(3)}</Text>'];
+  await source.reload();
+  await source.evaluate(() => {
+    const scroller = document.querySelector('main');
+    scroller.style.cssText = 'height:400px;overflow-y:auto;overflow-anchor:none';
+    scroller.innerHTML = '<div style="height:2500px"><div id="mounted-turns" style="position:sticky;top:0"></div></div>';
+    const mount = () => {
+      const panel = (id, content) => `<div data-virtualized-turn><div class="MarkdownRoot-test" style="height:200px"><div style="height:200px"><div data-dil-source-message-id="${id}"><div data-dil-response data-dil-message-id="${id}" data-d-direction="col" style="display:flex;flex-direction:column">${content}</div></div></div></div></div>`;
+      const radar = panel('m3', '<p>雷达图预览</p><svg viewBox="0 0 16 16"><path d="M1 1L2 2"/></svg><img alt="图片">');
+      const old = `<h2>历史图文卡片</h2>
+        <div data-d-component="table" style="display:flex;width:1000px;height:32px;margin-inline:-100px">
+          <div data-d-table-viewport="true" style="width:1000px;height:32px;padding-inline-start:220px"><table><tbody>
+            <tr><td>对比维度</td><td>第一项</td></tr><tr><td>免费版</td><td>第二项</td></tr><tr><td>企业管理</td><td>第三项</td></tr>
+          </tbody></table></div>
+        </div>
+        <p>表格下方的资料说明</p>
+        <div data-d-component="badge" data-d-hoverable><span data-d-component="favicon"></span>网页来源胶囊</div>
+        <div data-d-component="row" style="display:flex;gap:12px;width:600px;height:64px">
+          <div data-d-image-frame style="width:112px;height:64px"><div data-d-component="image" style="display:grid;width:112px;height:64px">
+            <img alt="无法读取的远程缩略图标题" src="https://assets.example.test/missing.png" style="width:112px;height:432px">
+            <div data-d-image-loading>加载缩略图</div><div class="Overlay-test"><button>Open 缩略图浮层</button></div><div class="absolute bottom-2"><a href="https://example.test/image-source">图片底部网址浮层</a></div>
+          </div></div><p>卡片右侧正文</p>
+        </div>
+        <p>卡片之后的段落</p>
+        <img alt="软件缩略图" src="https://images.oaiusercontent.com/original.png"><a href="https://example.test/source">官方资料</a>`;
+      const latest = '<h2>GRPO 奖励函数模拟器</h2><p>正确性权重 1.00 · 格式奖励权重 0.80 · 长度惩罚权重 0.25 · KL 惩罚权重 0.15</p><div data-slider-style="continuous"><span role="slider" aria-valuenow="0.8" aria-valuemin="0" aria-valuemax="2"></span></div><svg viewBox="0 0 200 120"><rect width="50" height="90" fill="blue"/></svg>';
+      const visible = scroller.scrollTop <= 420 ? panel('m1', old) : scroller.scrollTop >= 1500 && scroller.scrollTop <= 1950 ? panel('m5', latest) : '<div data-virtualized-turn>当前载入的普通消息</div>';
+      scroller.querySelector('#mounted-turns').innerHTML = radar + visible;
+    };
+    scroller.scrollTop = 2100;
+    mount();
+    scroller.addEventListener('scroll',mount);
+  });
+  popup = await openPopup();
+  const originalScrollTop = await source.locator('main').evaluate(node => node.scrollTop);
+  const combined = await download(popup,'html');await popup.close();
+  assert.equal(await source.locator('main').evaluate(node => node.scrollTop),originalScrollTop);
+  assert.doesNotMatch(combined.content,/无法完整离线还原|@body|toFixed/);
+  const combinedReader = await context.newPage();
+  await context.setOffline(true);
+  await combinedReader.goto(`file:///${combined.path.replaceAll('\\','/')}`);
+  assert.equal(await combinedReader.locator('#message-2 .ck-captured-media img').evaluate(img => img.complete && img.naturalWidth > 0),true);
+  assert.equal(await combinedReader.locator('#message-2 .body a[href="https://example.test/source"]').textContent(),'官方资料');
+  const historicalBody = combinedReader.locator('#message-2 .body');
+  assert.doesNotMatch(await historicalBody.textContent(),/网页来源胶囊|无法读取的远程缩略图标题|加载缩略图|Open 缩略图浮层|图片底部网址浮层/);
+  assert.equal(await historicalBody.locator('[data-d-image-frame] .ck-captured-media').textContent(),'');
+  assert.ok(await historicalBody.locator('[data-d-image-frame]').evaluate(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().height > 0));
+  assert.ok(await historicalBody.locator('[data-d-image-frame]').evaluate(node => {
+    const frame = node.getBoundingClientRect();
+    const placeholder = node.querySelector('.ck-captured-media').getBoundingClientRect();
+    return placeholder.bottom <= frame.bottom + 1;
+  }), 'Empty image placeholder stays inside its reserved frame');
+  for (const width of [1280,390]) {
+    await combinedReader.setViewportSize({width,height:900});
+    assert.ok(await historicalBody.evaluate(body => {
+      const table = body.querySelector('table').getBoundingClientRect();
+      const note = [...body.querySelectorAll('p')].find(node => node.textContent === '表格下方的资料说明').getBoundingClientRect();
+      return note.top >= table.bottom && Math.abs(table.left - body.getBoundingClientRect().left) <= 1;
+    }), `Table starts at the body margin and remains above its note at ${width}px`);
+    assert.ok(await historicalBody.evaluate(body => {
+      const nestedScroll = [body,...body.querySelectorAll('*')].some(node =>
+        node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(node).overflowY));
+      const wrapper = body.firstElementChild;
+      return !nestedScroll && wrapper.getBoundingClientRect().height >= wrapper.scrollHeight - 2;
+    }), `Answer expands without a nested vertical scrollbar at ${width}px`);
+  }
+  assert.equal(await combinedReader.locator('#message-4 .ck-static-svg polygon').count(),7);
+  assert.ok(await combinedReader.locator('#message-4 .ck-static-svg polygon').first().evaluate(node => node.getBBox().width > 0));
+  assert.match(await combinedReader.locator('#message-6 .body').textContent(),/1\.00.*0\.80.*0\.25.*0\.15/);
+  assert.equal(await combinedReader.locator('#message-6 .ck-static-track').getAttribute('aria-label'),'0.8');
+  assert.equal(await combinedReader.locator('#message-6 svg rect').getAttribute('height'),'90');
+  await writeFile('artifacts/combined-rich-export-0.7.12.html',combined.content);
+  await combinedReader.close();await context.setOffline(false);
+  await source.reload();
+  report.push('A single offline download preserves the saved radar SVG in place of an unreadable preview, retains the GRPO sliders and current values, and loads an older image card and source link. Source scroll position restored.');
+
   await source.evaluate(() => { const button = document.createElement('button'); button.dataset.testid = 'stop-button'; document.body.append(button); });
   popup = await openPopup();
   assert.equal(await popup.locator('#export').isDisabled(), true);

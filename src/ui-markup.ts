@@ -1,9 +1,12 @@
-import { uiData, uiEscape, uiLink, uiScalar, uiTable, type UiRecord } from './ui-data';
+import { uiData, uiEscape, uiLink, uiScalar, uiTable, uiUrl, type UiRecord } from './ui-data';
 import { readUiLiteral } from './ui-literal';
 import { svgDescription } from './ui-svg';
 
 type Range = readonly [number, number];
 export interface Tag { start: number; end: number; name: string; rawName: string; closing: boolean; selfClosing: boolean; props: UiRecord; svgSource?: string; }
+export const isSourceTag = (name: string) => /^(?:citation(?:s|group|card)?|source(?:s|card|link|chip)?|reference(?:s|card|link)?)$/.test(name) && name !== 'source';
+export const isMediaTag = (name: string) => /^(?:img|image(?:card|group|gallery|thumbnail)?|thumbnail)$/.test(name);
+export const componentUrl = (props: UiRecord) => uiUrl(props.href) || uiUrl(props.url);
 const layouts = new Set(['box', 'row', 'column', 'stack', 'grid', 'card', 'text', 'title', 'heading', 'paragraph', 'badge', 'label', 'icon', 'divider', 'separator', 'spacer']);
 const styled = (tag: Tag) => Object.keys(tag.props).some(key => /^(border|radius|padding|gap|background|align|justify|color|size|weight|tabularNums|variant)$/.test(key));
 const useful = (tag: Tag) => Object.keys(tag.props).some(key => /^(content|data|items|rows|columns|label|title|description|caption|text|value|checked|href|src|alt|options)$/.test(key));
@@ -131,21 +134,30 @@ export function readableUiMarkup(source: string, code: Range[], indentedCode: Ra
     if (['script', 'style', 'iframe', 'object', 'embed'].includes(tag.name)) return block(fallback(tag.name));
     if (tag.name === 'icon') {
       if (['monitor','computer','desktop','pc','laptop'].includes(uiScalar(props.name))) return '电脑';
-      const arrow = { 'arrow-down': '↓', 'arrow-up': '↑', 'arrow-left': '←', 'arrow-right': '→' }[String(props.name)];
+      const name = String(props.name).replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase();
+      const arrow = { 'arrow-down': '↓', 'arrow-up': '↑', 'arrow-left': '←', 'arrow-right': '→', 'arrow-up-down': '⇅', 'arrows-up-down': '⇅', 'arrow-down-up': '⇅', 'move-vertical': '↕', 'arrow-left-right': '⇄', 'arrows-left-right': '⇄' }[name];
       return arrow || ({check: '✓', x: '✕', 'check-circle': '✓', 'x-circle': '✕'}[String(props.name)]) || label || '';
     }
     if (['divider', 'separator', 'hr'].includes(tag.name)) return block('---');
     if (tag.name === 'spacer' || tag.name === 'br') return '\n';
-    if (['link', 'a'].includes(tag.name)) return block([uiLink(body.trim() || label || '链接', props.href), description, data].filter(Boolean).join('\n\n'));
-    if (['image', 'img', 'video', 'audio'].includes(tag.name)) return block([`${uiLink(label || '媒体文件', props.src || props.url)}（${['image','img'].includes(tag.name) ? '原图读取受限时请在原对话查看' : '文件未嵌入；无可用链接时请在原对话查看'}）`, description, data, body.trim()].filter(Boolean).join('\n\n'));
+    if (['link', 'a'].includes(tag.name)) return [uiLink(body.trim() || label || '链接', componentUrl(props)), description, data].filter(Boolean).join('\n\n');
+    if (isSourceTag(tag.name)) {
+      return block([uiLink(body.trim() || label || '来源', componentUrl(props)), description, data].filter(Boolean).join('\n\n'));
+    }
+    if (['entity','span'].includes(tag.name)) return [label,uiScalar(props.value) ? uiEscape(props.valuePrefix)+uiEscape(props.value)+uiEscape(props.valueSuffix ?? props.unit) : '',description,data,body.trim()].filter(Boolean).join(' ');
+    if (['strong','b'].includes(tag.name)) return `**${content}**`;
+    if (['em','i'].includes(tag.name)) return `*${content}*`;
+    if (isMediaTag(tag.name) || ['video', 'audio'].includes(tag.name)) return block([`${uiLink(label || (isMediaTag(tag.name) ? '图片' : '媒体文件'), props.src || props.url)}（${isMediaTag(tag.name) ? '原图读取受限时请在原对话查看' : '文件未嵌入；无可用链接时请在原对话查看'}）`, description, data, body.trim()].filter(Boolean).join('\n\n'));
     if (['checkbox', 'switch', 'toggle', 'radio'].includes(tag.name)) return block(`${props.checked === true ? '☑' : props.checked === false ? '☐' : '（状态未提供）'} ${content}`);
     if (['button', 'action', 'submit'].includes(tag.name)) return block(`${uiLink(content || '按钮', props.href)}（按钮，交互请在原对话使用）`);
     if (['listitem', 'li'].includes(tag.name)) return `\n- ${content}\n`;
     if (['list', 'ul', 'ol'].includes(tag.name)) return block(content.replace(/\n{2,}/g, '\n'));
     const value = uiScalar(props.value);
     const limits = [props.min, props.max].map(uiScalar);
-    const field = value ? `${label ? `${label}：` : ''}${uiEscape(props.valuePrefix)}${uiEscape(props.value)}${uiEscape(props.valueSuffix ?? props.unit)}${limits.some(Boolean) ? `（范围：${limits.map(uiEscape).join('–')}）` : ''}` : '';
+    const href = componentUrl(props);
+    const field = value ? `${label || href ? `${uiLink(label || '来源',href)}：` : ''}${uiEscape(props.valuePrefix)}${uiEscape(props.value)}${uiEscape(props.valueSuffix ?? props.unit)}${limits.some(Boolean) ? `（范围：${limits.map(uiEscape).join('–')}）` : ''}` : '';
     if (field) return block([field, description, data, body.trim()].filter(Boolean).join('\n\n'));
+    if (href) return block([uiLink(label || body.trim() || '来源', href), description, data, label ? body.trim() : ''].filter(Boolean).join('\n\n'));
     if (content) return block(content);
     if (layouts.has(tag.name)) return '';
     return block(fallback(tag.name));

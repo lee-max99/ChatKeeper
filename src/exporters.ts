@@ -4,8 +4,9 @@ import type { Conversation } from './types';
 import { documentStyle } from './document-style';
 import readerScript from './reader.js?raw';
 import { markdownToHtml } from './markdown-renderer';
-import { uiSourceToHtml } from './ui-html';
+import { uiPaint, uiSourceToHtml } from './ui-html';
 import { validImageData } from './image-assets';
+import {safeSnapshotStyle} from './rendered-ui';
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
@@ -14,10 +15,25 @@ function safeUrl(value: string, base: string): string | null {
   try { const url = new URL(value, base); return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : null; }
   catch { return null; }
 }
+const routineNotices = new Set([
+  '已按此会话保存的当前版本导出。',
+  '交互组件已保存为静态内容；动态行为请在原对话使用。',
+  '部分交互或特殊内容已转为文字说明；完整界面及交互请在原对话查看。',
+]);
+const exportNotices = (conversation:Conversation) => conversation.warnings.filter(warning => !routineNotices.has(warning));
 
 // Parse in an inert document; sanitize again after all transformations.
 function prepare(html: string, base: string, mode: 'md' | 'html'): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (mode === 'html') {
+    doc.querySelectorAll('.ck-citation, [data-d-component="badge"][data-d-hoverable]:has([data-d-component="favicon"])')
+      .forEach(node => node.remove());
+    for (const frame of doc.querySelectorAll('[data-d-component="image"]:has(.ck-captured-media)')) {
+      // Only the saved media slot belongs to the offline picture. Loading
+      // layers, image controls and source badges use page-only positioning.
+      frame.replaceChildren(...frame.querySelectorAll('.ck-captured-media'));
+    }
+  }
   doc.querySelectorAll('script,style,iframe,object,embed,button,textarea,select,input,[hidden],[aria-hidden="true"]').forEach(node => node.remove());
   doc.querySelectorAll('pre br').forEach(node => node.replaceWith(doc.createTextNode('\n')));
   doc.querySelectorAll('.katex').forEach(node => {
@@ -131,8 +147,8 @@ export function renderMarkdown(conversation: Conversation): string {
   const text = (value: string) => service.escape(value.replace(/\s*\n\s*/g, ' '));
   const source = safeUrl(conversation.url, 'https://chatgpt.com');
   return [`# ${text(conversation.title)}`, `来源：${source ? `<${source}>` : '未知'}`, `导出时间：${text(conversation.exportedAt)}`,
-    ...conversation.warnings.map(warning => `> ${text(warning)}`),
-    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : 'ChatGPT'}\n\n${message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
+    ...exportNotices(conversation).map(warning => `> ${text(warning)}`),
+    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : 'ChatGPT'}\n\n${message.renderedUi ? service.turndown(prepare(message.renderedUi.html,conversation.url,'md')) : message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
   ].join('\n\n') + '\n';
 }
 
@@ -141,10 +157,21 @@ export function renderHtml(conversation: Conversation): string {
   const source = safeUrl(conversation.url, 'https://chatgpt.com');
   const nonce = [...crypto.getRandomValues(new Uint8Array(18))].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const outline: string[] = [];
+  const capturedStyles:string[]=[];
   let question = 0;
   const messages = conversation.messages.map((message, index) => {
-    const doc = new DOMParser().parseFromString(prepare(message.uiSource ? uiSourceToHtml(message.uiSource) : message.markdown !== undefined ? markdownToHtml(message.markdown) : message.html, conversation.url, 'html'), 'text/html');
+    const doc = new DOMParser().parseFromString(prepare(message.renderedUi?.html || (message.uiSource ? uiSourceToHtml(message.uiSource) : message.markdown !== undefined ? markdownToHtml(message.markdown) : message.html), conversation.url, 'html'), 'text/html');
     const anchor = `message-${index + 1}`;
+    doc.querySelectorAll('[data-ck-ui-bg],[data-ck-ui-ink]').forEach((node, i) => {
+      const bg = uiPaint(node.getAttribute('data-ck-ui-bg') || '');
+      const ink = uiPaint(node.getAttribute('data-ck-ui-ink') || '');
+      node.removeAttribute('data-ck-ui-bg'); node.removeAttribute('data-ck-ui-ink');
+      if (!bg && !ink) return;
+      const name = `ck-ui-paint-${i}`;
+      node.classList.add(name);
+      capturedStyles.push(`#${anchor} .${name}{${bg ? `background-color:${bg};` : ''}${ink ? `color:${ink};` : ''}}`);
+    });
+    if(message.renderedUi)for(const [key,value] of Object.entries(message.renderedUi.styles)){if(/^ck-(?:capture|track)-\d+$/.test(key))capturedStyles.push(`#${anchor} .${key}{${safeSnapshotStyle(value)}}`);}
     for (const [imageIndex, image] of (message.images || []).entries()) {
       if (!validImageData(image.dataUrl)) continue;
       const figure = doc.createElement('figure'); figure.className = 'saved-image';
@@ -153,35 +180,67 @@ export function renderHtml(conversation: Conversation): string {
       const save = doc.createElement('a'); save.href = image.dataUrl; save.textContent = '保存图片';
       const extension = image.dataUrl.match(/^data:image\/([^;]+)/)![1].replace('jpeg','jpg');
       save.download = `图片-${index + 1}-${imageIndex + 1}.${extension}`;
-      caption.append(save); figure.append(img, caption); doc.body.append(figure);
+      caption.append(save); figure.append(img, caption);
+      const available = [...doc.querySelectorAll('.ck-media')].filter(node => !node.querySelector('img'));
+      let slots = available.filter(node => image.placementKey ? node.getAttribute('data-ck-image-key') === image.placementKey : image.url && node.getAttribute('data-ck-image-url') === image.url);
+      if (!slots.length && (message.images || []).filter(item => item.alt === image.alt).length === 1) {
+        const candidates = available.filter(node => !node.getAttribute('data-ck-image-url') && image.alt && node.getAttribute('data-ck-image-alt') === image.alt);
+        if (candidates.length === 1) slots = candidates;
+      }
+      // Each saved image has budget for one display and one download URL.
+      // Repeated references retain their safe placeholders instead of copying
+      // megabytes of base64 beyond the image preparation budget.
+      const slot = slots[0];
+      if (slot?.classList.contains('ck-captured-media')) {
+        const inline = doc.createElement('span'); inline.className = 'saved-image';
+        const inlineCaption = doc.createElement('span'); inlineCaption.className = 'ck-image-caption';
+        const outerLink = slot.closest('a');
+        if (outerLink) {outerLink.after(save); inlineCaption.textContent = image.alt;}
+        else inlineCaption.append(...caption.childNodes);
+        inline.append(img, inlineCaption); slot.replaceChildren(inline);
+      } else if (slot) {
+        const notes = [...slot.querySelectorAll('.ck-media-note')];slot.replaceChildren(figure,...notes);
+      } else doc.body.append(figure);
+    }
+    if (message.role === 'assistant') {
+      for (const slot of doc.querySelectorAll('.ck-media')) {
+        if (slot.querySelector('img') || !(slot.matches('.ck-row > .ck-media') || slot.closest('[data-d-image-frame], [data-d-component="image"]'))) continue;
+        const notes = [...slot.querySelectorAll('.ck-media-note')];
+        slot.replaceChildren(...notes);
+        if (notes.length) continue;
+        slot.classList.add('ck-media-placeholder');
+        slot.setAttribute('aria-hidden', 'true');
+        const link = slot.closest('a');
+        if (link && !link.textContent?.trim() && !link.querySelector('img, svg')) link.removeAttribute('href');
+      }
     }
     if (message.role === 'user') {
       question++;
       const text = (doc.body.textContent || '附件消息').replace(/\s+/g, ' ').trim();
-      outline.push(`<li><a href="#${anchor}" title="${escapeHtml(text.slice(0, 400))}"><span class="ordinal">${String(question).padStart(2, '0')}</span>${escapeHtml(text.slice(0, 80))}${text.length > 80 ? '…' : ''}</a></li>`);
+      outline.push(`<li class="question" data-question="${question}"><div class="outline-question-row"><a href="#${anchor}" title="${escapeHtml(text.slice(0, 400))}"><span class="ordinal">${String(question).padStart(2, '0')}</span><span class="question-text">${escapeHtml(text.slice(0, 400))}${text.length > 400 ? '…' : ''}</span></a><button class="outline-expand" type="button" data-question="${question}" aria-expanded="false" aria-label="展开回答标题" hidden>›</button></div></li>`);
     }
     doc.querySelectorAll('h1,h2,h3').forEach((heading, headingIndex) => {
       heading.id = `${anchor}-heading-${headingIndex + 1}`;
-      outline.push(`<li class="subheading"><a href="#${heading.id}">${escapeHtml((heading.textContent || '').slice(0, 100))}</a></li>`);
+      if (message.role === 'assistant') outline.push(`<li class="subheading" data-question="${question}" hidden><a href="#${heading.id}">${escapeHtml((heading.textContent || '').slice(0, 100))}</a></li>`);
     });
-    return `<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : 'ChatGPT'}</div><div class="body">${doc.body.innerHTML}</div></article>`;
+    return `<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : 'ChatGPT'}</div><div class="body${message.renderedUi ? ' ck-rendered-ui ck-capture-0' : ''}">${doc.body.innerHTML}</div></article>`;
   });
   const date = new Date(conversation.exportedAt);
   const exportedAt = Number.isNaN(date.getTime()) ? conversation.exportedAt : date.toLocaleString('zh-CN', { hour12: false });
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>${escapeHtml(conversation.title)}</title><style>${documentStyle}</style></head><body class="outline-open">
+<title>${escapeHtml(conversation.title)}</title><style>${documentStyle}${capturedStyles.join('\n')}</style></head><body class="outline-open">
 <button id="menu-toggle" class="menu-toggle" type="button" aria-label="切换目录" aria-expanded="true" aria-controls="outline-panel">☰</button>
 <button id="backdrop" class="backdrop" type="button" aria-label="关闭目录"></button>
 <aside id="outline-panel" class="sidebar"><a class="sidebar-brand" href="#top"><svg class="brand-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4.5h14v11H10l-5 4v-15Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 8h6M9 11.5h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>ChatKeeper</a>
 <div class="sidebar-title">${escapeHtml(conversation.title)}</div>
 <div class="search-tools"><label class="sr-only" for="reader-search">搜索对话</label><div class="search-field"><span aria-hidden="true">⌕</span><input id="reader-search" type="search" placeholder="搜索对话…" autocomplete="off"><button id="clear-search" type="button" aria-label="清除搜索">×</button></div>
-<div class="search-meta"><span id="search-count" role="status">${conversation.messages.length} 条消息</span><div><button id="previous-match" type="button" aria-label="上一个匹配" disabled>↑</button> <button id="next-match" type="button" aria-label="下一个匹配" disabled>↓</button></div></div></div>
-<div class="outline-label">目录 · ${question} 个问题</div><nav id="outline" class="outline" aria-label="对话目录"><ol>${outline.join('')}</ol></nav><div class="sidebar-footer">离线阅读 · Ctrl / ⌘ K 搜索</div></aside>
+<span id="search-count" class="sr-only" role="status" aria-live="polite"></span></div>
+<nav id="outline" class="outline" aria-label="对话目录"><ol>${outline.join('')}</ol></nav><div class="sidebar-footer">离线阅读 · Ctrl / ⌘ K 搜索</div></aside>
 <main id="top" class="content"><div class="content-inner"><header class="content-header"><div class="eyebrow">CHATGPT CONVERSATION</div><h1>${escapeHtml(conversation.title)}</h1>
 <div class="meta"><span>导出于 ${escapeHtml(exportedAt)}</span><span>${conversation.messages.length} 条消息</span>${source ? `<a href="${escapeHtml(source)}" rel="noopener noreferrer">原始对话 ↗</a>` : ''}</div>
-${conversation.warnings.length ? `<div class="notice">${conversation.warnings.map(warning => `<p>${escapeHtml(warning)}</p>`).join('')}</div>` : ''}</header>
+${exportNotices(conversation).length ? `<details class="notice"><summary>导出说明</summary>${exportNotices(conversation).map(warning => `<p>${escapeHtml(warning)}</p>`).join('')}</details>` : ''}</header>
 <p id="empty" class="empty" hidden>没有匹配的消息</p><div id="messages">${messages.join('\n')}</div>
 <footer class="document-footer"><span>由 ChatKeeper 导出</span><a href="#top">回到顶部 ↑</a></footer></div></main>
 <script nonce="${nonce}">${readerScript}</script></body></html>`;

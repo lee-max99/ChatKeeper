@@ -2,6 +2,7 @@ import { renderHtml, renderMarkdown, safeFilename } from './exporters';
 import { saveDownload,downloadSummary } from './download-client';
 import { fetchExportImages } from './image-fetch';
 import type { Conversation, ExportJob, PageInfo } from './types';
+import {captureExportUi} from './rendered-ui';
 
 function errorText(error: unknown, fallback: string): string {
   const text = error instanceof Error ? error.message : fallback;
@@ -49,8 +50,11 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
       request('CK_CHECK'); ready(job.data);
       if (operation === 'outline') { setBusy(false); message(''); return; }
       const selected = format.value === 'html' ? 'html' : 'md';
-      const selectedData = exportData ? exportData(job.data) : job.data;
       imagesController = new AbortController();
+      const active = imagesController;
+      const current = () => !active.signal.aborted && token === run && location.href === url;
+      const selectedData = await captureExportUi(exportData ? exportData(job.data) : job.data, document, current, text => {phase = '补载图表…';setBusy(true);message(text);});
+      if (!current()) return;
       if (selectedData.messages.some(item => item.images?.length)) {phase = '保存图片…';setBusy(true);}
       const data = await fetchExportImages({ ...selectedData, exportedAt: new Date().toISOString() }, () => token === run && location.href === url, message, imagesController.signal);
       imagesController = undefined;

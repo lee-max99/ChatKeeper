@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import { resourceUrl, convertUiMarkup } from './rich-content';
 import type { Conversation, SavedImage } from './types';
+import {isMediaTag} from './ui-markup';
 
 const record = (value: unknown): Record<string, unknown> | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 export const validImageData = (value: unknown): value is string => typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/.test(value) && value.length <= 7_000_000;
@@ -23,7 +24,7 @@ export function messageImages(message: Record<string, unknown>): SavedImage[] {
     const source = typeof part === 'string' ? part : typeof item?.text === 'string' ? item.text : '';
     if (record(message.author)?.role === 'user') continue;
     for (const token of md.parse(source, {})) for (const child of token.children || []) if (child.type === 'image') add({url: child.attrGet('src'), alt: child.content});
-    if (source.includes('<')) convertUiMarkup(source, new Set(), (tag, text) => { if (['image','img'].includes(tag.name)) add(tag.props); return text; });
+    if (source.includes('<')) convertUiMarkup(source, new Set(), (tag, text) => { if (isMediaTag(tag.name)) add(tag.props); return text; });
   }
   const metadata = record(message.metadata);
   for (const raw of Array.isArray(metadata?.content_references) ? metadata.content_references : []) {
@@ -40,7 +41,7 @@ export async function embedImages(data: Conversation, load: (image: SavedImage) 
   const cache = new Map<string, Promise<string | undefined>>(); let total = 0; let failed = 0; let count = 0;
   // HTML writes each image twice (display + download link). Reserve room for
   // the conversation itself and the document shell within the download limit.
-  const textSize = data.messages.reduce((size,message) => size + Math.max(message.html.length,message.markdown?.length || 0,message.uiSource?.length || 0) * 2 + 1000, 0);
+  const textSize = data.messages.reduce((size,message) => size + Math.max(message.html.length,message.markdown?.length || 0,message.uiSource?.length || 0) * 2 + (message.renderedUi ? message.renderedUi.html.length + JSON.stringify(message.renderedUi.styles).length : 0) + 1000, 0);
   const budget = Math.min(12_000_000, Math.max(0,(24_000_000 - textSize) / 2));
   const messages = [];
   for (const message of data.messages) {
@@ -48,7 +49,7 @@ export async function embedImages(data: Conversation, load: (image: SavedImage) 
     for (const image of message.images || []) {
       if (!current()) throw new Error('导出已取消或对话已切换。');
       progress(`正在保存图片 ${++count}…`);
-      const key = image.fileId || image.url || image.alt;
+      const key = image.fileId || image.url || image.dataUrl || image.alt;
       if (!cache.has(key)) cache.set(key, (async () => {
         try {
           const value = image.dataUrl || await load(image);

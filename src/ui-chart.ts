@@ -11,7 +11,7 @@ const number = (value:number) => String(Number(value.toPrecision(6)));
 export function staticChart(props: UiRecord): StaticChart | undefined {
   const model = uiObject(props.content) || uiObject(props.data) || props;
   const kind = uiScalar(model.chartType).toLowerCase();
-  if (!['bar','line'].includes(kind) || model.stacked || model.layout === 'vertical') return;
+  if (!['bar','line','radar'].includes(kind) || model.stacked || model.layout === 'vertical') return;
   const rows = Array.isArray(model.data) ? model.data.map(uiObject) : [];
   const series = Array.isArray(model.series) ? model.series.map(uiObject) : [];
   if (typeof model.xKey !== 'string' || !rows.length || rows.length > 256 || rows.some(row => !row) || !series.length || series.length > 8 || series.some(item => typeof item?.dataKey !== 'string' || item.stackId != null)) return;
@@ -25,6 +25,10 @@ export function staticChart(props: UiRecord): StaticChart | undefined {
   const min = finite(model.yAxisMin) ? model.yAxisMin : low < 0 ? Math.floor((low - span * .06) / quantum) * quantum : 0;
   const max = finite(model.yAxisMax) ? model.yAxisMax : high > 0 ? Math.ceil((high + span * .06) / quantum) * quantum : low < 0 ? 0 : 1;
   if (!finite(min) || !finite(max) || max <= min || min > Math.min(...values) || max < Math.max(...values)) return;
+  if (kind === 'radar') {
+    if (data.length < 3 || data.length > 12 || min !== 0 || values.some(cell => cell < 0) || data.some(row => columns.some(column => !finite(value(row,column))))) return;
+    return radar(model,data,columns,max);
+  }
   const doc = new DOMParser().parseFromString('<!doctype html><body></body>','text/html');
   const create = (name:string,attrs:Record<string,string|number> = {},text?:string) => {
     const node = doc.createElementNS('http://www.w3.org/2000/svg',name);
@@ -68,6 +72,42 @@ export function staticChart(props: UiRecord): StaticChart | undefined {
     flush();
   });
   const meta = uiObject(model.meta);
+  const notes = [...new Set([model.title,model.description,model.caption,meta?.title,meta?.subtitle].map(uiScalar).filter(Boolean))];
+  return {svg:svg.outerHTML,notes,footer:[...new Set([model.footer,meta?.footer].map(uiScalar).filter(Boolean))].join(' · ')};
+}
+
+function radar(model:UiRecord,data:UiRecord[],columns:UiRecord[],max:number): StaticChart {
+  const doc = new DOMParser().parseFromString('<!doctype html><body></body>','text/html');
+  const create = (name:string,attrs:Record<string,string|number> = {},text?:string) => {
+    const node = doc.createElementNS('http://www.w3.org/2000/svg',name);
+    for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,String(value));
+    if (text !== undefined) node.textContent = text;return node;
+  };
+  const top = Math.ceil(columns.length / 4) * 24 + 28;
+  const cx = 400;const cy = top + 200;const radius = 170;const height = top + 410;
+  const point = (i:number,r:number) => {const angle = i * Math.PI * 2 / data.length - Math.PI / 2;return [cx + Math.cos(angle)*r,cy + Math.sin(angle)*r];};
+  const coords = (values:number[]) => values.map((cell,i) => point(i,(cell / max) * radius).map(number).join(',')).join(' ');
+  const meta = uiObject(model.meta);
+  const svg = create('svg',{viewBox:`0 0 800 ${height}`,width:'100%',class:'ck-chart-svg',role:'img','aria-label':uiScalar(model.title) || uiScalar(meta?.title) || '静态雷达图'});
+  svg.append(create('title',{},columns.map(column => uiScalar(column.label || column.dataKey)).join(' / ')));
+  for (let tick = 1;tick <= 5;tick++) {
+    svg.append(create('polygon',{points:coords(data.map(() => max*(tick/5))),fill:'none',stroke:'#dedee5','stroke-width':1}));
+    svg.append(create('text',{x:cx+5,y:cy-radius*tick/5-3,fill:'#8b8b93','font-size':11},number(max*(tick/5))));
+  }
+  data.forEach((row,i) => {
+    const [x,y] = point(i,radius);svg.append(create('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'#e4e4eb'}));
+    const [lx,ly] = point(i,radius+25);const label = uiScalar(row[String(model.xKey)]);const chars = [...label];
+    const text = create('text',{x:lx,y:ly+4,'text-anchor':Math.abs(lx-cx) < 1 ? 'middle' : lx > cx ? 'start' : 'end',fill:'#62626b','font-size':13},chars.length > 13 ? chars.slice(0,12).join('')+'…' : label);
+    text.append(create('title',{},label));svg.append(text);
+  });
+  columns.forEach((column,i) => {
+    const paint = color(column.color,i);const label = uiScalar(column.label || column.dataKey);const cells = data.map(row => row[String(column.dataKey)] as number);
+    svg.append(create('circle',{cx:48+i%4*190,cy:14+Math.floor(i/4)*24,r:5,fill:paint}));
+    const legend = create('text',{x:60+i%4*190,y:18+Math.floor(i/4)*24,fill:'#77777f','font-size':12},[...label].length > 12 ? [...label].slice(0,11).join('')+'…' : label);
+    legend.append(create('title',{},label));svg.append(legend);
+    const shape = create('polygon',{points:coords(cells),fill:paint,'fill-opacity':.1,stroke:paint,'stroke-width':2.5,class:'ck-chart-radar','data-values':cells.join(',')});
+    shape.append(create('title',{},label));svg.append(shape);
+  });
   const notes = [...new Set([model.title,model.description,model.caption,meta?.title,meta?.subtitle].map(uiScalar).filter(Boolean))];
   return {svg:svg.outerHTML,notes,footer:[...new Set([model.footer,meta?.footer].map(uiScalar).filter(Boolean))].join(' · ')};
 }
