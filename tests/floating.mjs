@@ -3,7 +3,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-await mkdir('artifacts/downloads', { recursive: true });
+await mkdir('artifacts/floating-downloads', { recursive: true });
 const context = await chromium.launchPersistentContext('', {
   channel: 'chromium', headless: true, acceptDownloads: true,
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
@@ -86,7 +86,7 @@ async function download(format) {
 }
 try {
   const browserCdp = await context.browser().newBrowserCDPSession();
-  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/downloads'), eventsEnabled: true });
+  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/floating-downloads'), eventsEnabled: true });
   await page.goto('https://chatgpt.com/c/first');
   const widget = page.locator('#chatkeeper-widget'); const items = widget.locator('#questions .question-button');
   await widget.waitFor({ timeout: 4000 });
@@ -242,7 +242,7 @@ try {
   await widget.locator('#launcher').waitFor({ state: 'visible' });
   assert.equal(Math.round((await widget.locator('#launcher').boundingBox()).width), 36);
   await widget.locator('#launcher').click();
-  assert.equal(Math.round((await widget.locator('#panel').boundingBox()).width), 300);
+  assert.equal(Math.round((await widget.locator('#panel').boundingBox()).width), 290);
   assert.equal(await items.count(), 4);
   results.push('Question outline renders under a restrictive page CSP.');
 
@@ -467,7 +467,7 @@ try {
   await widget.locator('#download').click();
   await page.waitForFunction(() => { const root = document.querySelector('#chatkeeper-widget').shadowRoot; return root.querySelector('#download-status').textContent.includes('文件未保存') && !root.querySelector('#download').disabled; });
   assert.doesNotMatch(await widget.locator('#download-status').textContent(), /已保存：|下载已开始/);
-  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/downloads'), eventsEnabled: true });
+  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/floating-downloads'), eventsEnabled: true });
   const savedAfterFailure = await download('html'); assert.match(savedAfterFailure, /仍未加载的历史提问/);
   results.push('Floating download reports a real browser-denied save as unsaved despite its download ID, then confirms a successful HTML file on manual retry.');
   // Simulate ChatGPT mounting a historical turn only after its scroll container moves.

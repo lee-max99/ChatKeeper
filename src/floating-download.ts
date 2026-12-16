@@ -53,7 +53,7 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
       imagesController = new AbortController();
       const active = imagesController;
       const current = () => !active.signal.aborted && token === run && location.href === url;
-      const selectedData = await captureExportUi(exportData ? exportData(job.data) : job.data, document, current, text => {phase = '补载图表…';setBusy(true);message(text);});
+      const selectedData = await captureExportUi(exportData ? exportData(job.data) : job.data, document, current, text => {phase = '补载图表…';setBusy(true);message(text);},selected==='html');
       if (!current()) return;
       if (selectedData.messages.some(item => item.images?.length)) {phase = '保存图片…';setBusy(true);}
       const data = await fetchExportImages({ ...selectedData, exportedAt: new Date().toISOString() }, () => token === run && location.href === url, message, imagesController.signal);

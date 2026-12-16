@@ -1,9 +1,35 @@
 import { expect, it } from 'vitest';
 import { renderHtml, renderMarkdown } from '../src/exporters';
+import { convertUiMarkup } from '../src/rich-content';
 import type { Conversation } from '../src/types';
 function sample(markdown: string): Conversation {
   return { title: '原文', url: 'https://chatgpt.com/c/one', exportedAt: '2026-09-23', warnings: [], source: 'api', messages: [{ id: 'a', role: 'assistant', stable: true, html: '', markdown }] };
 }
+it('preserves TeX groups in replies containing dynamic UI and does not print the TeX annotation', () => {
+  const formulas = String.raw`\(\eta=\frac{R-C}{R}\times100\%\)
+
+\[
+A=\begin{bmatrix}
+1&2\\
+3&4
+\end{bmatrix}
+\]
+
+$$\sum_{i=1}^{n}\frac{1}{i^2}$$
+
+$\mathbf{B}$`;
+  const source = formulas + '\n\n{@body const x=1}<Card><Text>{x}</Text></Card>';
+  const data = sample(convertUiMarkup(source, new Set()));
+  data.messages[0].uiSource = source;
+  const doc = new DOMParser().parseFromString(renderHtml(data),'text/html');
+  expect(doc.querySelectorAll('math mtr')).toHaveLength(2);
+  expect(doc.querySelectorAll('math mfrac')).toHaveLength(2);
+  expect(doc.querySelectorAll('math')).toHaveLength(4);
+  expect(doc.querySelectorAll('math[display="block"]')).toHaveLength(2);
+  expect(doc.querySelector('.body')!.textContent).not.toMatch(/\\frac|\\begin|\\sum|\\mathbf/);
+  expect(doc.querySelector('math')!.textContent).toContain('R');
+  expect(renderMarkdown(data)).toContain(formulas);
+});
 it('preserves original Markdown including fences and math', () => {
   const text = '## 标题\n\n```python\n  print("hi")\n```\n\n公式 \\(x^2\\)';
   expect(renderMarkdown(sample(text))).toContain(text);

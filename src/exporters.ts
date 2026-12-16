@@ -26,6 +26,9 @@ const exportNotices = (conversation:Conversation) => conversation.warnings.filte
 function prepare(html: string, base: string, mode: 'md' | 'html'): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   if (mode === 'html') {
+    for(const node of doc.querySelectorAll('[data-w-component]')){
+      if(!node.hasAttribute('data-d-component'))node.setAttribute('data-d-component',node.getAttribute('data-w-component')!);
+    }
     doc.querySelectorAll('.ck-citation, [data-d-component="badge"][data-d-hoverable]:has([data-d-component="favicon"])')
       .forEach(node => node.remove());
     for (const frame of doc.querySelectorAll('[data-d-component="image"]:has(.ck-captured-media)')) {
@@ -40,12 +43,18 @@ function prepare(html: string, base: string, mode: 'md' | 'html'): string {
     const math = node.querySelector('math');
     const tex = node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
     const display = Boolean(node.closest('.katex-display')) || math?.getAttribute('display') === 'block';
-    if (mode === 'html' && math) { node.replaceWith(math.cloneNode(true)); return; }
+    if (mode === 'html' && math) {
+      if (display) math.setAttribute('display','block');
+      node.replaceWith(math);
+      return;
+    }
     const replacement = doc.createElement('span');
     replacement.setAttribute('data-math', display ? 'display' : 'inline');
     replacement.textContent = tex || node.textContent || '';
     node.replaceWith(replacement);
   });
+  // Purifying MathML unwraps annotation tags, which would print the TeX twice.
+  if (mode === 'html') doc.querySelectorAll('math annotation,math annotation-xml').forEach(node => node.remove());
   if (mode === 'md') doc.querySelectorAll('math').forEach(node => {
     const replacement = doc.createElement('span');
     replacement.setAttribute('data-math', node.getAttribute('display') === 'block' ? 'display' : 'inline');
@@ -191,6 +200,7 @@ export function renderHtml(conversation: Conversation): string {
       // Repeated references retain their safe placeholders instead of copying
       // megabytes of base64 beyond the image preparation budget.
       const slot = slots[0];
+      if(slot?.classList.contains('ck-visual')){slot.replaceChildren(img);continue;}
       if (slot?.classList.contains('ck-captured-media')) {
         const inline = doc.createElement('span'); inline.className = 'saved-image';
         const inlineCaption = doc.createElement('span'); inlineCaption.className = 'ck-image-caption';
@@ -204,7 +214,7 @@ export function renderHtml(conversation: Conversation): string {
     }
     if (message.role === 'assistant') {
       for (const slot of doc.querySelectorAll('.ck-media')) {
-        if (slot.querySelector('img') || !(slot.matches('.ck-row > .ck-media') || slot.closest('[data-d-image-frame], [data-d-component="image"]'))) continue;
+        if (slot.querySelector('img') || !(slot.matches('.ck-row > .ck-media,.ck-visual') || slot.closest('[data-d-image-frame], [data-d-component="image"]'))) continue;
         const notes = [...slot.querySelectorAll('.ck-media-note')];
         slot.replaceChildren(...notes);
         if (notes.length) continue;

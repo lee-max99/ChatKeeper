@@ -13,8 +13,8 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   const host = document.createElement('div'); host.id = 'chatkeeper-widget';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${floatingStyle}</style><button id="launcher" title="提问目录" aria-label="打开提问目录" aria-expanded="false" aria-controls="panel">${icon}</button>
-  <section id="panel" aria-label="ChatKeeper 提问目录" hidden><header id="drag-handle"><div class="brand">${icon}<span>ChatKeeper</span></div><button id="minimize" title="收起" aria-label="收起提问目录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
-  <div class="summary"><h2 id="title"></h2><div class="meta"><span>提问目录</span><div class="meta-right"><span id="count" aria-live="polite"></span><button id="select-mode" type="button" aria-pressed="false">选择问答</button></div></div><div class="search-row"><input id="question-search" type="search" placeholder="搜索提问" aria-label="搜索提问" autocomplete="off"></div><div id="selection-tools" hidden><span id="selected-count" aria-live="polite"></span><div><button id="select-all" type="button">全选</button><button id="clear-selection" type="button">清空</button></div><details id="selection-range"><summary>按序号选取</summary><div class="range-row"><input id="range-from" type="number" min="1" placeholder="起始" aria-label="起始提问序号"><span>—</span><input id="range-to" type="number" min="1" placeholder="结束" aria-label="结束提问序号"><button id="select-range" type="button">选取</button></div><p class="range-note">按完整目录序号选择</p></details></div></div>
+  <section id="panel" aria-label="ChatKeeper 提问目录" hidden><header id="drag-handle"><h2 id="title"></h2><button id="select-mode" type="button" aria-pressed="false" title="选择问答">选择问答</button><button id="minimize" title="收起" aria-label="收起提问目录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
+  <div class="summary"><span id="count" hidden></span><div class="search-row"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="question-search" type="search" placeholder="搜索提问" aria-label="搜索提问" autocomplete="off"></div><div id="selection-tools" hidden><span id="selected-count" aria-live="polite"></span><div><button id="select-all" type="button">全选</button><button id="clear-selection" type="button">清空</button></div><details id="selection-range"><summary>按序号选取</summary><div class="range-row"><input id="range-from" type="number" min="1" placeholder="起始" aria-label="起始提问序号"><span>—</span><input id="range-to" type="number" min="1" placeholder="结束" aria-label="结束提问序号"><button id="select-range" type="button">选取</button></div></details></div></div>
   <nav class="outline" aria-label="当前会话的提问"><ol id="questions"></ol><p id="search-empty" hidden>没有匹配的提问</p><div id="empty" hidden><p>页面提问未识别，可读取保存的目录。</p><button id="read-outline" type="button">读取目录</button></div></nav>
   <footer class="downloads"><select id="download-format" aria-label="导出格式"><option value="md">Markdown</option><option value="html">HTML</option></select><button id="download" type="button">导出全部</button><div class="download-status" hidden><span id="download-status" role="status" aria-live="polite"></span><button id="download-retry" type="button" hidden>重试</button><button id="download-cancel" type="button" hidden>取消</button></div></footer></section>`;
   const get = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
@@ -71,7 +71,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
 
   function place(): void {
     const box = host.getBoundingClientRect();
-    const width = box.width || (expanded ? 300 : 36); const height = box.height || 36;
+    const width = box.width || (expanded ? 290 : 36); const height = box.height || 36;
     const right = Math.max(12, Math.min(position?.right ?? 20, Math.max(12, innerWidth - width - 12)));
     const top = Math.max(12, Math.min(position?.top ?? Math.round(innerHeight * .38), Math.max(12, innerHeight - height - 12)));
     host.style.right = `${right}px`; host.style.top = `${top}px`;
@@ -206,7 +206,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   });
   get('minimize').addEventListener('click', () => show(false));
   function startDrag(event: PointerEvent): void {
-    if (event.button !== 0 || (event.target as Element).closest('#minimize')) return;
+    if (event.button !== 0 || (event.target as Element).closest('button')) return;
     dragged = false;
     const x = event.clientX; const y = event.clientY; const box = host.getBoundingClientRect();
     const move = (next: PointerEvent) => {

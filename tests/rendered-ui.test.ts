@@ -5,6 +5,40 @@ import {convertUiMarkup} from '../src/rich-content';
 import type {Conversation} from '../src/types';
 import {expandUiTemplates} from '../src/ui-template';
 
+it('keeps encoded DIL SVG plots and input state without allowing active SVG content', () => {
+ const svg = '<svg viewBox="0 0 340 210"><script>bad()</script><polygon fill="#ff2200" points="1,2 3,4 5,6"/><image href="https://bad.test"/><text x="15" y="30">周一</text></svg>';
+ document.body.innerHTML = '<div data-message-author-role="assistant" data-message-id="a"><img data-d-component="svg" src="data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg)+'"><textarea data-d-component="textarea">备注</textarea><button role="radio" aria-checked="true">本年度</button></div>';
+ const data:Conversation = {title:'快照',url:'https://chatgpt.com/c/test',exportedAt:'2026-12-13',warnings:[],messages:[{id:'a',stable:true,role:'assistant',html:'',uiSource:'{@body const x=0}<Card><Slider value={x}/></Card>'}]};
+ const doc = new DOMParser().parseFromString(renderHtml(captureRenderedUi(data,document)),'text/html');
+ expect(doc.querySelector('.body svg polygon')?.getAttribute('fill')).toBe('#ff2200');
+ expect(doc.querySelector('.body')?.textContent).toMatch(/周一.*备注.*◉.*本年度/s);
+ expect(doc.querySelector('.body')?.innerHTML).not.toMatch(/bad|script|<image/);
+});
+
+it('retains static controls and text around an isolated embedded map in a long answer', () => {
+ document.body.innerHTML = '<div data-message-author-role="assistant" data-message-id="a"><p>开头</p><input type="range" value="37"><iframe title="交互地图"></iframe><button role="checkbox" aria-checked="true">归档</button><p>结尾</p></div>';
+ const data:Conversation = {title:'混排',url:'https://chatgpt.com/c/test',exportedAt:'2026-12-13',warnings:[],messages:[{id:'a',stable:true,role:'assistant',html:'',uiSource:'{@body const x=0}<Card><Slider value={x}/></Card>'}]};
+ const doc = new DOMParser().parseFromString(renderHtml(captureRenderedUi(data,document)),'text/html');
+ expect(doc.querySelector('.body')!.textContent).toMatch(/开头.*37.*交互地图.*☑.*归档.*结尾/s);
+ expect(doc.querySelector('iframe,.body input,.body button')).toBeNull();
+});
+
+it('keeps map markers without the gesture overlay if the map bitmap is unavailable',()=>{
+ document.body.innerHTML='<div data-message-author-role="assistant" data-message-id="a"><div data-d-component="card"><div data-client-defined-widget="map"><span class="mapboxgl-marker">📍北京</span><div>Use two fingers</div></div><p>坐标</p></div></div>';
+ const data:Conversation={title:'地图',url:'https://chatgpt.com/c/test',exportedAt:'2026-12-13',warnings:[],messages:[{id:'a',stable:true,role:'assistant',html:'',uiSource:'{@body const a=1}<Card><Map/></Card>'}]};
+ const doc=new DOMParser().parseFromString(renderHtml(captureRenderedUi(data,document)),'text/html');
+ expect(doc.querySelector('.body')?.textContent).toBe('📍北京坐标');
+});
+
+it('captures large panels with repeated elements and uses the MathML without hidden KaTeX duplicates', () => {
+ document.body.innerHTML = '<div data-message-author-role="assistant" data-message-id="a"><span class="katex"><span class="katex-mathml" style="position:absolute;width:1px;height:1px"><math><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">duplicate</span></span><input type="range" value="42"><svg viewBox="0 0 800 200">'+ '<circle cx="10" cy="10" r="1"/>'.repeat(2510)+'</svg><p>结尾</p></div>';
+ const data:Conversation = {title:'长卡片',url:'https://chatgpt.com/c/test',exportedAt:'2026-12-13',warnings:[],messages:[{id:'a',stable:true,role:'assistant',html:'',uiSource:'{@body const x=0}<Card><Slider value={x}/></Card>'}]};
+ const doc = new DOMParser().parseFromString(renderHtml(captureRenderedUi(data,document)),'text/html');
+ expect(doc.querySelectorAll('.body circle')).toHaveLength(2510);
+ expect(doc.querySelector('math')?.textContent).toBe('x');
+ expect(doc.querySelector('.body')?.textContent).toMatch(/^x42结尾$/);
+},15000);
+
 it('uses the real DIL message markers when the page no longer exposes assistant roles', () => {
  const panel = `<div data-dil-response data-dil-message-id="alias"><h1>GRPO 奖励函数模拟器</h1><p>格式奖励权重 0.80</p><input type="range" value="0.8"><svg viewBox="0 0 10 10"><rect width="8" height="5"/></svg></div>`;
  document.body.innerHTML = `<div data-turn-key="turn"><div class="MarkdownRoot-test"><p>上文说明</p><div data-dil-source-message-id="alias">${panel}</div><p>下文说明</p></div><button>复制</button></div><div hidden>${panel}</div>`;

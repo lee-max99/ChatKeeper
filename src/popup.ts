@@ -19,7 +19,7 @@ let polling: ReturnType<typeof setTimeout> | undefined;
 let phase = '读取记录…';
 
 function format(): 'md' | 'html' { return document.querySelector<HTMLInputElement>('input[name="format"]:checked')?.value === 'html' ? 'html' : 'md'; }
-function setStatus(message: string, error = false): void { status.textContent = message; status.className = error ? 'error' : busy ? 'busy' : ''; status.parentElement!.hidden = !message; }
+function setStatus(message: string, error = false): void { status.textContent = message; status.className = error ? 'error' : busy ? 'busy' : ''; status.parentElement!.hidden = !message || message === '对话已准备好'; }
 function setBusy(value: boolean, cancellable = false): void {
   busy = value; save.disabled = value || !info || info.generating; refresh.disabled = value;
   title.disabled = value || !info; cancel.hidden = !cancellable; cancel.disabled = false;
@@ -53,7 +53,7 @@ async function poll(): Promise<void> {
     let data = { ...job.data, title: title.value.trim() || job.data.title, exportedAt: new Date().toISOString() };
     if (data.messages.some(message => message.images?.length || message.uiSource)) {
       phase = '保存图文…';setBusy(true,true); setStatus('正在保存图表、卡片与图片…');
-      const result = await chrome.tabs.sendMessage(tabId!, {type:'CK_IMAGES',ids:data.messages.map(message => message.id)});
+      const result = await chrome.tabs.sendMessage(tabId!, {type:'CK_IMAGES',visuals:format()==='html',ids:data.messages.map(message => message.id)});
       if (!result?.ok || !result.data) throw new Error(result?.error || '图片读取失败，请重试。');
       data = {...data,messages:result.data.messages,warnings:result.data.warnings};
     }

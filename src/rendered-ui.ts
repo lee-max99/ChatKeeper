@@ -1,13 +1,39 @@
 import type {Conversation, SavedImage} from './types';
+import {chartSelector,visualCollector} from './visual-capture';
 import {uiUrl} from './ui-data';
 import {validImageData} from './image-assets';
 import {uiSourceToHtml} from './ui-html';
+import {staticSvg} from './ui-svg';
 import {componentUrl, isMediaTag, isSourceTag, readUiTag} from './ui-markup';
 
 const dilPanelSelector = '[data-dil-response][data-dil-message-id]';
 const turnSelector = '[data-virtualized-turn], [data-turn-key], [data-testid^="conversation-turn-"], [data-message-author-role]';
 const plotShapes = 'polygon[points], polyline[points], path[d], line, rect, circle, ellipse';
 const maxSnapshotSize = 4_000_000;
+
+function embeddedPlot(image:HTMLImageElement): Element | null {
+ const raw=image.currentSrc||image.src;
+ if(raw.length>600_000||!/^data:image\/svg\+xml(?:;charset=utf-8)?,/i.test(raw))return null;
+ try {
+  const safe=staticSvg(decodeURIComponent(raw.slice(raw.indexOf(',')+1)),readUiTag);
+  return new DOMParser().parseFromString(safe,'text/html').querySelector('svg');
+ } catch {return null;}
+}
+
+function canvasBitmap(canvas:HTMLCanvasElement):string|undefined {
+ if(!canvas.width||!canvas.height||canvas.width*canvas.height>4_000_000)return;
+ try {
+  // Some WebGL buffers are cleared between frames. Never save a transparent map.
+  const sample=canvas.ownerDocument.createElement('canvas');
+  sample.width=sample.height=32;
+  const context=sample.getContext('2d');
+  if(!context)return;
+  context.drawImage(canvas,0,0,32,32);
+  if(!context.getImageData(0,0,32,32).data.some((v,i)=>i%4===3&&v>0))return;
+  const url=canvas.toDataURL('image/png');
+  if(validImageData(url)&&url.length<=750_000)return url;
+ } catch { /* Cross-origin canvas. Keep the surrounding content. */ }
+}
 
 function hasVisiblePlot(root: Element, visible: (node: Element) => boolean): boolean {
  return [...root.querySelectorAll('svg')].some(svg => {
@@ -23,14 +49,14 @@ export const snapshotProperties = new Set('display width height min-width max-wi
 export function safeSnapshotStyle(value:string):string {
  return value.split(';').map(item=>item.trim()).filter(Boolean).filter(item=>{const i=item.indexOf(':');const key=item.slice(0,i);const v=item.slice(i+1);return snapshotProperties.has(key)&&v.length<200&&/^[\w\s#.,()%/+!:-]+$/.test(v)&&!/url|expression|var\(/i.test(v);}).join(';');
 }
-export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
+export function captureRenderedUi(data:Conversation,doc:Document,frames?:WeakMap<Element,string>,roots?:Set<Element>):Conversation {
  const view=doc.defaultView;if(!view)return data;
  const visibility = new WeakMap<Element,boolean>();
  const visible=(node:Element): boolean=>{
   const cached = visibility.get(node);
   if (cached !== undefined) return cached;
   const style = view.getComputedStyle(node);
-  const shown = !node.hasAttribute('hidden') && !(node.getAttribute('aria-hidden') === 'true' && node.namespaceURI !== 'http://www.w3.org/2000/svg') &&
+  const shown = !node.hasAttribute('hidden') && !(node.getAttribute('aria-hidden') === 'true' && node.namespaceURI !== 'http://www.w3.org/2000/svg' && !node.closest(chartSelector)) &&
    style.display !== 'none' && style.visibility !== 'hidden' && (!node.parentElement || visible(node.parentElement));
   visibility.set(node,shown);
   return shown;
@@ -43,7 +69,7 @@ export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
   const dynamic=source.includes('{@body');
   if(message.role!=='assistant')return message;
   const ids=new Set([message.id,...(data.sourceMessageIds||[]).filter(group=>group.includes(message.id)).flat()]);
-  const richSource = dynamic || /<(?:box|row|column|grid|card|icon|citation[\w-]*|reference[\w-]*|source(?:card|chip|link)|image(?:card|group|gallery|thumbnail)|thumbnail)\b/i.test(source);
+  const richSource = dynamic || /<(?:chart|svg)\b/i.test(source) || /<(?:box|row|column|grid|card|icon|citation[\w-]*|reference[\w-]*|source(?:card|chip|link)|image(?:card|group|gallery|thumbnail)|thumbnail)\b/i.test(source);
   const candidates = new Set<Element>();
   if (richSource) for (const node of mounted) {
    if (ids.has(node.getAttribute('data-message-id') || '') && visible(node)) candidates.add(node);
@@ -55,27 +81,103 @@ export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
    if (!host || !ids.has(host.getAttribute('data-dil-source-message-id') || '')) continue;
    // The browser renderer places the surrounding prose beside the DIL host.
    // Stay inside that prose container and never cross into a neighbouring turn.
-   const prose = host.closest('[class*="MarkdownRoot-"]');
+   const prose = host.closest('[class*="MarkdownRoot-"],[data-markdown-text-style="assistant-message"]');
    const otherMessage = prose && [...prose.querySelectorAll('[data-dil-source-message-id]')].some(node => !ids.has(node.getAttribute('data-dil-source-message-id') || ''));
    candidates.add(prose && !otherMessage ? prose : host);
   }
   if(candidates.size!==1)return {...message,renderedUi:undefined};
   const [root]=candidates;
-  const richSelector=dynamic?'svg,input[type="range"],[role="slider"]':'svg,img,a[href],button[aria-label], [style*="background"], [class*="bg-"]';
-  if(!root.querySelector(richSelector)||root.querySelector('iframe,canvas')||root.textContent?.includes('{@body'))return {...message,renderedUi:undefined};
-  if (/<(?:svg|chart)\b/i.test(source) && !hasVisiblePlot(root,visible)) {
+  roots?.add(root);
+  const originals=[root,...root.querySelectorAll('*')];if(originals.length>12000)return {...message,renderedUi:undefined};
+  const richSelector=dynamic?'svg,input[type="range"],[role="slider"],[role="checkbox"],[role="radio"],[data-d-component="card"],img[data-d-component="svg"],img[data-w-component="svg"]':'svg,img,a[href],button[aria-label], [style*="background"], [class*="bg-"]';
+  if(!root.querySelector(richSelector+','+chartSelector+',canvas,[data-client-defined-widget],[data-w-component="card"]')||root.textContent?.includes('{@body'))return {...message,renderedUi:undefined};
+  const plots=new Map<Element,Element>();
+  for(const image of root.querySelectorAll<HTMLImageElement>('img[data-d-component="svg"],img[data-w-component="svg"]')){
+   if(!visible(image))continue;
+   const plot=embeddedPlot(image);
+   if(plot)plots.set(image,plot);
+  }
+  const largePlot=[...plots.values()].some(plot=>{
+   const [, , w,h]=(plot.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);
+   return w>=64&&h>=64&&plot.querySelector(plotShapes);
+  });
+  if (!originals.some(n=>frames?.has(n)) && /<(?:svg|chart)\b/i.test(source) && !largePlot && !hasVisiblePlot(root,visible)) {
    const saved = new view.DOMParser().parseFromString(uiSourceToHtml(source),'text/html');
    if ([...saved.querySelectorAll('svg.ck-static-svg, svg.ck-chart-svg')].some(svg => svg.querySelector(plotShapes))) return {...message,renderedUi:undefined};
   }
-  const originals=[root,...root.querySelectorAll('*')];if(originals.length>2500)return {...message,renderedUi:undefined};
   const clone=root.cloneNode(true) as Element;const copies=[clone,...clone.querySelectorAll('*')];const styles:Record<string,string>={};
   const styleKeys = new Map<string,string>();
   const images:SavedImage[]=[...message.images||[]];const knownUrls=new Set(images.map(image=>image.url));
   originals.forEach((node,i)=>{
-   const copy=copies[i];if(node.closest('script,style,iframe,object,embed,textarea')||node.matches('input[type="password"],input[type="hidden"],input[type="file"]')||!visible(node)){copy.remove();return;}
-   if(node.namespaceURI==='http://www.w3.org/2000/svg')copy.removeAttribute('aria-hidden');
+   const copy=copies[i];
+   if(!clone.contains(copy))return;
+   if(node.closest('script,style,object,embed,textarea:not([data-d-component="textarea"])')||node.matches('input[type="password"],input[type="hidden"],input[type="file"]')||!visible(node)){copy.remove();return;}
+   const frame=frames?.get(node);
+   if(frame&&validImageData(frame)){
+    const slot=doc.createElement('span');
+    slot.className='ck-media ck-captured-media ck-visual';
+    slot.dataset.ckImageKey='ck-visual-'+i;
+    images.push({alt:node.getAttribute('aria-label')||'图表',placementKey:slot.dataset.ckImageKey,dataUrl:frame});
+    copy.replaceWith(slot);return;
+   }
+   // Preserve MathML directly, skipping KaTeX's alternative visual tree and its clipping styles.
+   if(node.matches('.katex')&&node.querySelector('math')){
+    const math=node.querySelector('math')!.cloneNode(true) as Element;
+    if(node.closest('.katex-display'))math.setAttribute('display','block');
+    copy.replaceWith(math);return;
+   }
+   if(node.matches('[data-client-defined-widget="map"],canvas')){
+    const canvas=node instanceof view.HTMLCanvasElement?node:node.querySelector('canvas');
+    const markers=[...node.querySelectorAll('.mapboxgl-marker')].map(m=>m.textContent?.trim()).filter(Boolean);
+    const label=markers.join('　')||node.getAttribute('aria-label')||canvas?.getAttribute('aria-label')||'';
+    const replacement=doc.createElement('div');
+    replacement.className='ck-static-canvas';
+    replacement.textContent=label;
+    const dataUrl=canvas&&images.length<(message.images?.length||0)+24&&canvasBitmap(canvas);
+    if(dataUrl){
+     replacement.classList.add('ck-media','ck-captured-media');
+     replacement.dataset.ckImageKey='ck-canvas-'+i;
+     images.push({alt:label||'画布',dataUrl,placementKey:replacement.dataset.ckImageKey});
+    }
+    copy.replaceWith(replacement);return;
+   }
+   if(node.matches('iframe')){
+    copy.replaceWith(doc.createTextNode(node.getAttribute('title')||node.getAttribute('aria-label')||''));return;
+   }
+   if(node.matches('[data-d-component="segmented-control"]')){
+    const group=doc.createElement('div');group.className='ck-static-options';
+    for(const option of node.querySelectorAll('[role="radio"]')){
+     const item=doc.createElement(option.getAttribute('aria-checked')==='true'?'strong':'span');
+     item.textContent=option.textContent||option.getAttribute('aria-label')||'';
+     group.append(item);
+    }
+    copy.replaceWith(group);return;
+   }
+   if(node.matches('[role="checkbox"],[role="switch"],[role="radio"]')){
+    const checked=node.getAttribute('aria-checked')==='true';
+    const mark=node.matches('[role="radio"]')?(checked?'◉':'○'):(checked?'☑':'☐');
+    copy.replaceWith(doc.createTextNode(mark+' '+(node.textContent?.trim()||node.getAttribute('aria-label')||'')));return;
+   }
+   if(node.matches('textarea[data-d-component="textarea"]')){
+    copy.replaceWith(doc.createTextNode((node as HTMLTextAreaElement).value));return;
+   }
+   const plot=plots.get(node);
+   if(plot){
+    const width=(node as HTMLImageElement).style.width;
+    if(/^\d+px$/.test(width))plot.setAttribute('width',width.slice(0,-2));
+    copy.replaceWith(plot);return;
+   }
+   copy.removeAttribute('style');
+   if(node.namespaceURI==='http://www.w3.org/2000/svg'||node.closest(chartSelector))copy.removeAttribute('aria-hidden');
    const style=view.getComputedStyle(node);
-   const value=safeSnapshotStyle([...snapshotProperties].map(p=>`${p}:${style.getPropertyValue(p)}`).join(';'));
+   const value=safeSnapshotStyle([...snapshotProperties].map(p=>{
+    const v=style.getPropertyValue(p);
+    // Computed grid tracks are in pixels. Preserve their ratios in narrower readers.
+    if(p==='grid-template-columns'&&/^(?:[\d.]+px\s*)+$/.test(v)){
+     return p+':'+v.trim().split(/\s+/).map(track=>'minmax(0,'+parseFloat(track)+'fr)').join(' ');
+    }
+    return p+':'+v;
+   }).join(';'));
    let key = styleKeys.get(value);
    if (!key) {key = 'ck-capture-'+styleKeys.size;styleKeys.set(value,key);styles[key]=value;}
    copy.classList.add(key);
@@ -92,6 +194,17 @@ export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
     }else if(validImageData(raw)&&raw.length<=500_000&&images.length<(message.images?.length||0)+24){
      const label=`ck-inline-image-${i}`;replacement.dataset.ckImageKey=label;replacement.textContent=alt;
      images.push({alt,dataUrl:raw,placementKey:label});
+    }else if(raw.startsWith('blob:')&&node.complete&&node.naturalWidth&&node.naturalWidth*node.naturalHeight<=4000000){
+     try {
+      const bitmap=doc.createElement('canvas');
+      bitmap.width=node.naturalWidth;bitmap.height=node.naturalHeight;
+      bitmap.getContext('2d')?.drawImage(node,0,0);
+      const dataUrl=canvasBitmap(bitmap);
+      if(dataUrl){
+       replacement.dataset.ckImageKey='ck-blob-'+i;
+       images.push({alt,dataUrl,placementKey:replacement.dataset.ckImageKey});
+      }
+     }catch{ /* Keep the gray image slot. */ }
     }else replacement.textContent=alt;
     copy.replaceWith(replacement);
    } else if(node.matches('[data-slider-style]')){
@@ -127,8 +240,9 @@ export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
   clone.querySelectorAll('svg [id]').forEach((node,i)=>{const id=node.id;const mapped=prefix+i;svgIds.set(id,mapped);node.removeAttribute('id');node.setAttribute('data-ck-svg-id',mapped);});
   clone.querySelectorAll('svg,svg *').forEach(node=>{for(const attr of [...node.attributes]){const raw=attr.value;const id=raw.match(/^url\(#([^)]*)\)$/)?.[1] || (/href$/i.test(attr.name)&&raw.startsWith('#')?raw.slice(1):'');if(id&&svgIds.has(id))node.setAttribute(attr.name,raw.startsWith('url(')?`url(#${svgIds.get(id)})`:'#'+svgIds.get(id));}});
   const html=clone.innerHTML;const styleSize=JSON.stringify(styles).length;
-  const size=html.length+styleSize+images.reduce((n,image)=>n+(image.dataUrl?.length||0),0);
-  if(html.length>700_000||styleSize>500_000||size>remaining)return {...message,renderedUi:undefined};
+  const size=html.length+styleSize+images.filter(image=>!image.placementKey?.startsWith('ck-visual-')).reduce((n,image)=>n+(image.dataUrl?.length||0),0);
+  // Share a single budget. A long answer can contain thousands of SVG and math nodes.
+  if(size>remaining)return {...message,renderedUi:undefined};
   remaining-=size;
   return {...message,renderedUi:{html,styles},...(images.length?{images}:{})};
  })};
@@ -136,11 +250,12 @@ export function captureRenderedUi(data:Conversation,doc:Document):Conversation {
 
 function snapshotSize(message: Conversation['messages'][number]): number {
  const ui = message.renderedUi;
- return ui ? ui.html.length + JSON.stringify(ui.styles).length + (message.images || []).reduce((size, image) => size + (image.dataUrl?.length || 0), 0) : 0;
+ return ui ? ui.html.length + JSON.stringify(ui.styles).length + (message.images || []).filter(image=>!image.placementKey?.startsWith('ck-visual-')).reduce((size, image) => size + (image.dataUrl?.length || 0), 0) : 0;
 }
 
 function needsRenderedContent(message: Conversation['messages'][number]): boolean {
  if (message.role !== 'assistant' || !message.uiSource) return false;
+ if (/<chart\b/i.test(message.uiSource) && !uiSourceToHtml(message.uiSource).includes('ck-chart-svg')) return true;
  if (message.uiSource.includes('{@body') || message.markdown?.includes('无法完整离线还原')) return true;
  for (const match of message.uiSource.matchAll(/<[A-Za-z][\w:.-]*(?=[\s/>])/g)) {
   const tag = readUiTag(message.uiSource,match.index);
@@ -153,12 +268,27 @@ function needsRenderedContent(message: Conversation['messages'][number]): boolea
 
 // ChatGPT mounts its rich renderer only for nearby turns. Read those already
 // on screen first, then visit history only when the static parsing lost content.
-export async function captureExportUi(data: Conversation, doc: Document, current: () => boolean, progress: (text: string) => void = () => {}): Promise<Conversation> {
- let result = captureRenderedUi(data, doc);
+export async function captureExportUi(data: Conversation, doc: Document, current: () => boolean, progress: (text: string) => void = () => {}, visuals=true): Promise<Conversation> {
+ const startUrl=doc.URL;
+ let interrupted=false;
+ const deadline=Date.now()+35_000;
+ const active=()=>current()&&!interrupted&&doc.URL===startUrl&&Date.now()<deadline;
+ const collector=visualCollector(doc,active,progress);
+ const batch=async (input:Conversation)=>{
+  const roots=new Set<Element>();
+  const initial=captureRenderedUi(input,doc,undefined,roots);
+  if(!visuals||!container||!roots.size||typeof chrome==='undefined'||!chrome.runtime?.sendMessage)return initial;
+  for(const root of roots)await collector.collect(root,container);
+  if(!active())return initial;
+  if(!collector.changed())return initial;
+  const updated=captureRenderedUi(input,doc,collector.frames);
+  return {...updated,messages:updated.messages.map((m,i)=>m.renderedUi?m:initial.messages[i])};
+ };
+ let result=data;
  const pendingIds = new Set(result.messages.filter(message => !message.renderedUi && needsRenderedContent(message)).map(message => message.id));
  const incomplete = (message: Conversation['messages'][number]) => pendingIds.has(message.id) && !message.renderedUi;
  const view = doc.defaultView;
- if (!view || !current() || !pendingIds.size) return result;
+ if (!view || !current()) return data;
  const origins = [doc.querySelector<HTMLElement>(dilPanelSelector), doc.querySelector<HTMLElement>(turnSelector), doc.querySelector<HTMLElement>('main,[role="main"]')];
  let container: HTMLElement | null = null;
  for (const origin of origins) {
@@ -168,7 +298,7 @@ export async function captureExportUi(data: Conversation, doc: Document, current
   if (container) break;
  }
  container ??= doc.scrollingElement as HTMLElement | null;
- if (!container || !container.clientHeight || container.scrollHeight <= container.clientHeight) return result;
+ if (!container || !container.clientHeight) return captureRenderedUi(data,doc);
 
  const initialTop = container.scrollTop;
  const startedAtEnd = container.scrollHeight - container.clientHeight - initialTop <= 2;
@@ -178,15 +308,17 @@ export async function captureExportUi(data: Conversation, doc: Document, current
  });
  const anchorKey = anchor?.getAttribute('data-turn-key');
  const anchorTop = anchor?.getBoundingClientRect().top;
- let remaining = maxSnapshotSize - result.messages.reduce((sum, message) => sum + snapshotSize(message), 0);
- const expires = Date.now() + 25_000;
+ const expires = deadline;
  const stride = Math.max(120, Math.floor(container.clientHeight * .85));
- let interrupted = false;
+
  const stop = () => { interrupted = true; };
  doc.addEventListener('wheel', stop, {capture:true, passive:true});
  doc.addEventListener('touchstart', stop, {capture:true, passive:true});
- progress('正在补载图表与卡片…');
  try {
+  result=await batch(data);
+  if(!result.messages.some(incomplete)||container.scrollHeight<=container.clientHeight)return result;
+  let remaining=maxSnapshotSize-result.messages.reduce((sum,m)=>sum+snapshotSize(m),0);
+  progress('正在补载图表与卡片…');
   for (const direction of [-1, 1]) {
    let boundarySince = 0;
    let jumpToBoundary = false;
@@ -209,7 +341,7 @@ export async function captureExportUi(data: Conversation, doc: Document, current
     // ChatGPT can reanchor the viewport several screens away after mounting a
     // turn. Resume from the boundary instead of repeating the same loop.
     jumpToBoundary = (container.scrollTop - next) * direction < -stride / 2;
-    const captured = captureRenderedUi({...result,messages:pending},doc);
+    const captured = await batch({...result,messages:pending});
     const updates = new Map<string, Conversation['messages'][number]>();
     for (const message of captured.messages) {
      const size = snapshotSize(message);
@@ -221,7 +353,7 @@ export async function captureExportUi(data: Conversation, doc: Document, current
  } finally {
   doc.removeEventListener('wheel',stop,true);
   doc.removeEventListener('touchstart',stop,true);
-  if (current() && !interrupted && container.isConnected) {
+  if (doc.URL===startUrl && !interrupted && container.isConnected && container.scrollTop!==initialTop) {
    container.scrollTo({top:startedAtEnd ? container.scrollHeight - container.clientHeight : initialTop,behavior:'instant'});
    const sameAnchor = anchorKey && [...doc.querySelectorAll('[data-turn-key]')].find(node => node.getAttribute('data-turn-key') === anchorKey);
    if (!startedAtEnd && sameAnchor && anchorTop !== undefined) container.scrollTo({top:container.scrollTop + sameAnchor.getBoundingClientRect().top - anchorTop,behavior:'instant'});

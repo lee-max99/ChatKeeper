@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it';
 import { isUiTag, readUiTag, readableUiMarkup } from './ui-markup';
 import type { Tag } from './ui-markup';
 import { expandUiTemplates } from './ui-template';
+import { mathSpan } from './math-span';
 
 type Item = Record<string, unknown>;
 const object = (value: unknown): Item | undefined => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Item : undefined;
@@ -46,6 +47,13 @@ const inlineParser = new MarkdownIt({ html: false });
 // Without the bulk text rule, a complete rich frame can be consumed atomically
 // before any Markdown punctuation inside its payload is interpreted.
 inlineParser.inline.ruler.disable(['text']);
+inlineParser.inline.ruler.before('escape', 'protected_math', (state, silent) => {
+  const span = mathSpan(state.src, state.pos);
+  if (!span) return false;
+  if (!silent && state.src === state.env.source && Array.isArray(state.env.ranges)) state.env.ranges.push([state.pos, span.end]);
+  state.pos = span.end;
+  return true;
+});
 inlineParser.inline.ruler.before('backticks', 'rich_frame', (state, silent) => {
   if (state.src[state.pos] !== '\ue200') return false;
   const frame = state.src.slice(state.pos).match(/^\ue200[a-zA-Z_][\w-]*(?:\ue202[^\ue200\ue201]*)?\ue201/);

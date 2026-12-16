@@ -58,7 +58,7 @@ if (!state.__chatKeeperReaderV3) {
       const selected = {...data, messages:data.messages.filter(item => message.ids.includes(item.id))};
       imagesController?.abort(); const active = new AbortController(); imagesController = active;
       const current = () => !active.signal.aborted && location.href === url && job.data === data;
-      void captureExportUi(selected, document, current).then(snapshot => {
+      void captureExportUi(selected, document, current, undefined, message.visuals===true).then(snapshot => {
         if (!current()) throw new Error('导出已取消或对话已切换。');
         return fetchExportImages(snapshot, current, () => {}, active.signal);
       }).then(result => respond({ok:true,data:result}), () => respond({ok:false,error:'导出已取消或对话已切换。'})).finally(() => {if (imagesController === active) imagesController = undefined;});

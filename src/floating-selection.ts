@@ -26,7 +26,7 @@ export function mountFloatingSelection(root: ShadowRoot, controls: {
     if (active) root.querySelectorAll<HTMLButtonElement>('#questions button').forEach(button => { button.disabled = controls.downloading(); });
   }
   function update(): void {
-    mode.textContent = active ? '退出选择' : chosen.size ? `选择问答 · ${chosen.size}` : '选择问答'; mode.setAttribute('aria-pressed', String(active));
+    mode.textContent = active ? '退出选择' : chosen.size ? `选择问答 · ${chosen.size}` : '选择问答'; mode.title = mode.textContent; mode.setAttribute('aria-pressed', String(active));
     tools.hidden = !active; root.getElementById('panel')!.classList.toggle('selecting', active);
     count.textContent = ready ? `已选 ${chosen.size} 组问答` : '读取完整目录…';
     lock();

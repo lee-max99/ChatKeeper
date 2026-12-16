@@ -537,6 +537,31 @@ try {
   await polish.close();await context.setOffline(false);
   report.push('Software-card export preserves bold inline entity titles, compact media columns, matched original image placement and safe fallback links; bold question navigation on distinct sidebar and mobile overflow verified.');
 
+  payload=shortConversation();
+  payload.mapping['assistant-2'].message.content.parts=['{@body const x=1}<text>{x}</text>'];
+  await source.reload();
+  await source.evaluate(()=>{
+    document.querySelector('[data-message-id="assistant-2"]').innerHTML='<p>正文开始</p><div data-w-component="chart" style="height:680px;width:420px;background:linear-gradient(red,blue)">图例</div><div data-w-component="chart"><div aria-hidden="true"><svg class="recharts-surface" width="300" height="120" viewBox="0 0 300 120"><path class="recharts-line-curve" stroke="blue" d="M0 0L300 120"/></svg></div></div><p>正文结束</p><div style="height:800px"></div>';
+    window.scrollTo(0,0);
+  });
+  popup=await openPopup();
+  const hybrid=await download(popup,'html');await popup.close();
+  await writeFile('artifacts/hybrid17.html',hybrid.content);
+  assert.ok(hybrid.content.includes('ck-visual-'),'missing chart crop');
+  assert.equal(await source.evaluate(()=>scrollY),0);
+  const offlineHybrid=await context.newPage();
+  await context.setOffline(true);
+  await offlineHybrid.goto('file:///'+hybrid.path.replaceAll('\\','/'));
+  assert.equal(await offlineHybrid.locator('.ck-visual img').evaluate(img=>img.naturalHeight),680);
+  assert.equal(await offlineHybrid.locator('.recharts-line-curve').count(),1);
+  const colors=await offlineHybrid.locator('.ck-visual img').evaluate(img=>{
+    const c=document.createElement('canvas');c.width=1;c.height=680;
+    const g=c.getContext('2d');g.drawImage(img,0,0,1,680);
+    return [5,535,537,675].map(y=>Array.from(g.getImageData(0,y,1,1).data));
+  });
+  assert.ok(colors[0][0]>240&&colors[3][2]>240&&Math.abs(colors[1][2]-colors[2][2])<5);
+  await offlineHybrid.close();await context.setOffline(false);
+
   payload=shortConversation();payload.mapping['assistant-2'].message.content.parts=['{@body const [x,setX]=DIL.useState(1)}<text>{x.toFixed(3)}</text>'];
   await source.reload();
   await source.evaluate(()=>{document.querySelector('[data-message-id="assistant-2"]').innerHTML='<section style="border:1px solid rgb(180,190,200);padding:16px;border-radius:12px"><h2>GRPO 静态画面</h2><p>当前奖励 1.599</p><input type="range" value="0.8" min="0" max="2"><svg viewBox="0 0 200 120"><rect x="20" y="20" width="50" height="90" style="fill:rgb(0,120,255)"/></svg><button>重置权重</button></section>';});

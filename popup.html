@@ -3,11 +3,11 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatKeeper</title></head>
 <body>
   <main>
-    <header class="header"><div class="brand"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4.5h14v11H10l-5 4v-15Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 8h6M9 11.5h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><h1>ChatKeeper</h1></div><button id="refresh" class="icon-button" type="button" title="刷新" aria-label="刷新对话信息">↻</button></header>
-    <section class="conversation" aria-label="当前对话">
+    <header class="header">
       <span id="count" hidden></span><span id="source" hidden></span>
       <input id="title" aria-label="导出标题" maxlength="200" placeholder="正在读取…" disabled>
-    </section>
+      <button id="refresh" class="icon-button" type="button" title="刷新" aria-label="刷新对话信息"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M20 10a8 8 0 1 0 0 5"/></svg></button>
+    </header>
     <fieldset aria-label="导出格式"><div class="format-grid">
       <label class="format-option"><input type="radio" name="format" value="md" checked><span>Markdown</span></label>
       <label class="format-option"><input type="radio" name="format" value="html"><span>HTML</span></label>

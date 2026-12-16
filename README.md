@@ -1,10 +1,20 @@
-# ChatKeeper · v0.7.15
+# ChatKeeper · v1.2
 
 我写的一个 ChatGPT 浏览器插件，用来查找提问、保存对话。支持 Chrome / Edge，可以导出 Markdown 或带目录、搜索的离线 HTML，无需 API Key。
 
+## 界面
+
+工具栏弹窗
+
+![工具栏弹窗](docs/images/toolbar.png)
+
+浮动目录
+
+![浮动目录](docs/images/outline.png)
+
 ## 安装
 
-[下载安装包](https://github.com/lee-max99/ChatKeeper/releases/download/v0.7.15/ChatKeeper-0.7.15.zip) · [所有版本](https://github.com/lee-max99/ChatKeeper/releases)
+[下载已发布版本](https://github.com/lee-max99/ChatKeeper/releases/latest) · [所有版本](https://github.com/lee-max99/ChatKeeper/releases)
 
 1. 下载并解压安装包。
 2. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发者模式。
@@ -23,7 +33,7 @@
 
 退出选择会保留当前会话的勾选，重新进入可继续选择；普通模式仍导出全部。点击“清空”、切换会话或刷新页面会清除选择。
 
-普通对话可直接从保存记录导出。需要加载历史图表或卡片时，扩展会短暂滚动聊天页并在完成后恢复阅读位置。读取记录、保存图片、等待浏览器保存会分别显示状态。确认完成后显示“已保存”；部分图片缺失会显示数量。结果待确认时请先按 Ctrl+J 查看下载列表，再决定是否重试。扩展更新后若提示连接失效，刷新 ChatGPT 页面即可。
+普通对话可直接从保存记录导出。需要保存复杂图表时，建议从浏览器工具栏点击 ChatKeeper 导出 HTML，以便授予当前标签页临时截图权限。可用的 SVG 优先保留，部分无法直接保存的组件会尝试局部截图。图片读取失败时，图文卡片可保留灰色占位。需要加载历史图表或卡片时，扩展会短暂滚动聊天页并在完成后恢复阅读位置。读取记录、保存图片、等待浏览器保存会分别显示状态。确认完成后显示“已保存”；部分图片缺失会显示数量。结果待确认时请先按 Ctrl+J 查看下载列表，再决定是否重试。扩展更新后若提示连接失效，刷新 ChatGPT 页面即可。
 
 ## 说明
 

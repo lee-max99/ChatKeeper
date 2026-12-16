@@ -10,6 +10,20 @@ export const documentStyle = `
 .ck-rendered-ui{width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;overflow:visible}
 .ck-rendered-ui :is(div,section,article):has(:is(p,h1,h2,h3,h4,h5,h6,ul,ol,table,pre,[data-dil-response])):not([data-d-image-frame],[data-d-component="image"]){height:auto!important;min-height:0!important;max-height:none!important;max-width:100%!important;min-width:0!important}
 .ck-rendered-ui [data-d-direction="col"]>*{flex-shrink:0!important}
+.ck-static-canvas:not(:empty){padding:14px;border-radius:12px;background:#f5f6fa;line-height:1.6}
+.ck-static-options{display:flex;flex-wrap:wrap;gap:3px;width:fit-content;background:#f3f4f6;padding:3px;border-radius:12px;font-size:13px;color:#626272}
+.ck-static-options>*{padding:4px 13px;border-radius:9px}.ck-static-options strong{background:white;color:#191923;box-shadow:0 1px 3px #0002}
+.ck-rendered-ui .ck-static-svg{margin:0 auto;flex-shrink:0}
+.ck-rendered-ui :is(div,span,header,section,pre,code,ul,ol,li,p,h1,h2,h3,h4,blockquote):not([data-d-component="carousel-item"],.ck-static-thumb){max-width:100%!important;min-width:0!important}
+.ck-rendered-ui :is([data-d-component="carousel"],[data-d-component="math"],pre){overflow-x:auto;height:auto!important}
+.ck-rendered-ui :is([data-d-component="card"],[data-d-component="grid"],[data-d-component="grid-item"],[data-d-component="row"],[data-d-component="text"],[data-d-component="label"],[data-d-component="list-item"],.katex-display){height:auto!important;max-height:none!important}
+.ck-rendered-ui :is(label,hr,svg,.ck-captured-media){max-width:100%!important;min-width:0!important}
+.ck-rendered-ui [data-d-component="divider"]{height:1px!important;min-height:0!important;padding:0!important;margin-block:8px!important}
+.ck-rendered-ui [data-d-component="grid-item"]{width:100%!important}
+.ck-rendered-ui [data-d-component="image"],.ck-rendered-ui :is(div,section):has(>pre,.chatgpt-code-scrollport){overflow-x:auto}
+.ck-rendered-ui [data-dil-response]{overflow-x:auto}
+.ck-rendered-ui [data-d-component="carousel"]{height:auto!important;align-items:stretch}
+.ck-rendered-ui [data-d-component="carousel-item"]{height:auto!important}
 .ck-rendered-ui :is([data-dil-source-message-id],[data-dil-response],[data-theme]:has(>[data-dil-response])){width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important}
 .ck-rendered-ui :is(p,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote){max-width:100%!important;height:auto!important}
 .ck-rendered-ui :is([data-d-component="table"],[data-d-table-viewport]){display:block!important;width:100%!important;min-width:0!important;max-width:100%!important;height:auto!important;margin-inline:0!important}
@@ -20,6 +34,14 @@ export const documentStyle = `
 .ck-rendered-ui [data-d-component="row"]:has([data-d-image-frame]){width:100%!important;height:auto!important}
 .ck-rendered-ui [data-d-component="row"]:has([data-d-image-frame])>[data-d-image-frame]{flex-shrink:0!important}
 .ck-rendered-ui [data-d-component="row"]:has([data-d-image-frame])>:not([data-d-image-frame]){min-width:0!important}
+.body .ck-visual{display:block;width:100%;height:auto;border:0;background:none;border-radius:0}.body .ck-visual>img{display:block;width:100%;height:auto}.body .ck-visual:empty{min-height:120px}
+/* Recharts measures through a zero-sized intermediate div. Use normal flow offline. */
+.ck-rendered-ui :is([data-client-defined-widget="visualization"],[data-w-component="chart"],[data-d-component="chart"],.Chart_ScrollViewport,.Chart_ScrollContent,.recharts-responsive-container,.recharts-wrapper,.recharts-responsive-container>div):has(svg.recharts-surface),
+.ck-rendered-ui [data-client-defined-widget="visualization"] :is(div,section):has(.recharts-responsive-container){height:auto!important;min-height:0!important;max-height:none!important;width:100%!important;flex-basis:auto!important}
+.ck-rendered-ui .recharts-wrapper:has(svg.recharts-surface){display:flex!important;flex-direction:column!important}
+.ck-rendered-ui .recharts-legend-wrapper{order:2;width:100%!important;height:auto!important}
+.ck-rendered-ui .recharts-legend-wrapper>div{width:100%!important;height:auto!important;justify-content:center!important;flex-wrap:wrap!important}
+.ck-rendered-ui svg.recharts-surface{display:block!important;width:100%!important;height:auto!important;flex:none!important}
 .body .ck-media-placeholder{background:#f1f1f1!important}
 .ck-rendered-ui [data-d-component="image"]>.ck-captured-media:empty{width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important}
 .ck-static-track{position:relative;display:block!important;max-width:100%;min-width:0;background:#f1f1f1;border-radius:999px;height:24px}.ck-static-thumb{position:absolute;top:50%;display:block;width:18px;height:18px;transform:translate(-50%,-50%);border-radius:50%;background:white;border:1px solid #e0e0e0;box-shadow:0 1px 2px #0002}

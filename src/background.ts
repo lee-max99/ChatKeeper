@@ -1,11 +1,18 @@
 import { imageResponseData, trustedImageUrl } from './image-fetch';
 const imageRequests = new Map<string,AbortController>();
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
-  if (!['DOWNLOAD', 'DOWNLOAD_STATUS', 'FETCH_IMAGE', 'CANCEL_IMAGE'].includes(request?.type)) return false;
+  if (!['DOWNLOAD', 'DOWNLOAD_STATUS', 'FETCH_IMAGE', 'CANCEL_IMAGE', 'CK_CROP'].includes(request?.type)) return false;
   let fromPage = false;
   try { const url = new URL(sender.url || ''); fromPage = sender.tab?.id !== undefined && sender.frameId === 0 && url.origin === 'https://chatgpt.com'; } catch { /* Reject invalid origins. */ }
   if (sender.id !== chrome.runtime.id || (sender.url !== chrome.runtime.getURL('popup.html') && !fromPage)) {
     respond({ ok: false, error: '无效的下载来源。' }); return false;
+  }
+  if (request.type === 'CK_CROP') {
+    if (!fromPage || capturing) {respond({ok:false});return false;}
+    capturing = true;
+    void cropTab(sender,request).then(dataUrl=>respond({ok:true,dataUrl}),()=>respond({ok:false}))
+      .finally(()=>{capturing=false;});
+    return true;
   }
   if (['FETCH_IMAGE','CANCEL_IMAGE'].includes(request.type)) {
     if (typeof request.id !== 'string' || !/^[\w-]{1,64}$/.test(request.id)) {respond({ok:false});return false;}
@@ -62,4 +69,37 @@ function interruption(reason?: string): string {
     CRASH: '浏览器异常导致保存中断。',
   };
   return `${descriptions[reason || ''] || '下载已中断，文件未保存。'} 请按 Ctrl+J 查看下载记录。${reason ? `（${reason}）` : ''}`;
+}
+
+let capturing = false;
+let lastCapture = 0;
+async function cropTab(sender: chrome.runtime.MessageSender, region: Record<string,number>) {
+  const {x,y,w,h,vw,vh} = region;
+  if (![x,y,w,h,vw,vh].every(Number.isFinite) || x<0 || y<0 || w<40 || h<1 || x+w>vw || y+h>vh) throw Error();
+  const {id,windowId} = sender.tab!;
+  async function check() {
+    const [tab,win] = await Promise.all([chrome.tabs.get(id!),chrome.windows.get(windowId)]);
+    if (!win.focused || !tab.active || tab.windowId!==windowId || tab.url!==sender.url) throw Error();
+  }
+  await check();
+  if (Date.now()-lastCapture<550) throw Error();
+  lastCapture=Date.now();
+  const frame = await chrome.tabs.captureVisibleTab(windowId,{format:'png'});
+  await check();
+  const bitmap = await createImageBitmap(await (await fetch(frame)).blob());
+  try {
+    const sx=bitmap.width/vw, sy=bitmap.height/vh;
+    if(Math.abs(sx-sy)>.02) throw Error();
+    const scale=Math.min(sx,2,2048/w,2048/h);
+    const tile=new OffscreenCanvas(Math.round(w*scale),Math.round(h*scale));
+    tile.getContext('2d')!.drawImage(bitmap,x*sx,y*sy,w*sx,h*sy,0,0,tile.width,tile.height);
+    const blob=await tile.convertToBlob({type:'image/png'});
+    if(blob.size>4_000_000) throw Error();
+    return new Promise<string>((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result));
+      reader.onerror=()=>reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } finally { bitmap.close(); }
 }

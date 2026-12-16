@@ -1,6 +1,6 @@
 {
   "name": "chatkeeper",
-  "version": "0.7.15",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
