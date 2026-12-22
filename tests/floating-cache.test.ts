@@ -24,6 +24,9 @@ it.each([false, true])('does not cache an older response as current after page c
   if (!joining) document.querySelector('main')!.insertAdjacentHTML('beforeend', '<div data-message-author-role="user">New question</div>');
   job = { ok: true, state: 'done', data };
   await vi.advanceTimersByTimeAsync(200);
+  await vi.dynamicImportSettled();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(root.querySelector<HTMLButtonElement>('#download')!.disabled).toBe(false);
   root.getElementById('download')!.click();
   expect(preparations).toBe(joining ? 1 : 2);
 });

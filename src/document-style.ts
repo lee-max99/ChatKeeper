@@ -42,6 +42,7 @@ export const documentStyle = `
 .ck-rendered-ui .recharts-legend-wrapper{order:2;width:100%!important;height:auto!important}
 .ck-rendered-ui .recharts-legend-wrapper>div{width:100%!important;height:auto!important;justify-content:center!important;flex-wrap:wrap!important}
 .ck-rendered-ui svg.recharts-surface{display:block!important;width:100%!important;height:auto!important;flex:none!important}
+.body svg.ck-mermaid{display:block;width:100%;max-width:100%;height:auto;margin:16px auto}.ck-diagram-source>summary{cursor:pointer;color:var(--muted);font-size:13px}
 .body .ck-media-placeholder{background:#f1f1f1!important}
 .ck-rendered-ui [data-d-component="image"]>.ck-captured-media:empty{width:100%!important;height:100%!important;min-height:0!important;max-height:100%!important}
 .ck-static-track{position:relative;display:block!important;max-width:100%;min-width:0;background:#f1f1f1;border-radius:999px;height:24px}.ck-static-thumb{position:absolute;top:50%;display:block;width:18px;height:18px;transform:translate(-50%,-50%);border-radius:50%;background:white;border:1px solid #e0e0e0;box-shadow:0 1px 2px #0002}

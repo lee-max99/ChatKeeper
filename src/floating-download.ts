@@ -1,4 +1,7 @@
-import { renderHtml, renderMarkdown, safeFilename } from './exporters';
+declare const CK_PACKAGED:boolean;
+function loadExporters():Promise<typeof import('./exporters')>{
+  return typeof CK_PACKAGED!=='undefined' && CK_PACKAGED ? import(chrome.runtime.getURL('offline-export.js')) : import('./exporters');
+}
 import { saveDownload,downloadSummary } from './download-client';
 import { fetchExportImages } from './image-fetch';
 import type { Conversation, ExportJob, PageInfo } from './types';
@@ -6,7 +9,7 @@ import {captureExportUi} from './rendered-ui';
 
 function errorText(error: unknown, fallback: string): string {
   const text = error instanceof Error ? error.message : fallback;
-  return /extension context invalidated/i.test(text) ? '扩展连接已失效，请刷新 ChatGPT 页面后再下载。' : text;
+  return /extension context invalidated/i.test(text) ? '扩展连接已失效，请刷新当前页面后再下载。' : text;
 }
 
 export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) => unknown, ready: (data: Conversation) => void, resized: () => void,
@@ -22,7 +25,7 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
   let imagesController: AbortController | undefined;
   let operation: 'outline' | 'download' | undefined;
   let exportData: ((data: Conversation) => Conversation) | undefined;
-  let label = '导出全部'; let unavailable = false;
+  let label = '导出本页'; let unavailable = false;
   let phase = '读取记录…';
   const request = <T>(type: string): T => {
     const result = bridge(type) as T & { ok: boolean; error?: string };
@@ -53,13 +56,18 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
       imagesController = new AbortController();
       const active = imagesController;
       const current = () => !active.signal.aborted && token === run && location.href === url;
-      const selectedData = await captureExportUi(exportData ? exportData(job.data) : job.data, document, current, text => {phase = '补载图表…';setBusy(true);message(text);},selected==='html');
+      const base=exportData ? exportData(job.data) : job.data;
+      const selectedData = location.hostname==="chat.deepseek.com" ? base : await captureExportUi(base, document, current, text => {phase = '补载图表…';setBusy(true);message(text);},selected==='html');
       if (!current()) return;
       if (selectedData.messages.some(item => item.images?.length)) {phase = '保存图片…';setBusy(true);}
       const data = await fetchExportImages({ ...selectedData, exportedAt: new Date().toISOString() }, () => token === run && location.href === url, message, imagesController.signal);
-      imagesController = undefined;
+      if (!current()) return;
       phase = '生成文件…';setBusy(true);message('正在生成导出文件…');
-      const content = selected === 'html' ? renderHtml(data) : renderMarkdown(data);
+      const {renderHtmlAsync,renderMarkdown,safeFilename}=await loadExporters();
+      if(!current())return;
+      const content = selected === 'html' ? await renderHtmlAsync(data,active.signal) : renderMarkdown(data);
+      if(!current())return;
+      imagesController=undefined;
       request('CK_CHECK');
       if (token !== run || location.href !== url) return;
       phase = '等待保存…';setBusy(true);

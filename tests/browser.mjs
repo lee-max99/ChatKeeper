@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { shortConversation, longConversation } from './api-fixture.mjs';
 
-await mkdir('artifacts/downloads', { recursive: true });
+const downloadPath=resolve('artifacts/downloads',String(process.pid)+'-'+Date.now());
+await mkdir(downloadPath,{recursive:true});
 const fixture = await readFile('tests/fixture.html', 'utf8');
 const extensionPath = resolve('dist');
 const context = await chromium.launchPersistentContext('', {
@@ -20,7 +21,8 @@ let responseStatus = 200;
 let responseDelay = 0;
 let sessionStatus = 200;
 const apiCalls = [];
-const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWJiYGBgAAAAAP//XRcpzQAAAAZJREFUAwAADwADJDd96QAAAABJRU5ErkJggg==', 'base64');
+const pngBytes=await readFile('public/icons/128.png');
+assert.ok(pngBytes.length>1024);
 await context.route('https://images.oaiusercontent.com/original.png', async route => {
   assert.equal(route.request().headers().authorization, undefined);
   await route.fulfill({contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'},body:pngBytes});
@@ -55,7 +57,7 @@ await browserCdp.send('Extensions.loadUnpacked', { path: extensionPath });
 const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
 const extensionId = worker.url().split('/')[2];
 const source = context.pages()[0] || await context.newPage();
-await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/downloads'), eventsEnabled: true });
+await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath, eventsEnabled: true });
 await browserCdp.send('Target.setDiscoverTargets', { discover: true });
 // Toolbar popups are real CDP targets but are not exposed by Playwright as pages.
 // Attach explicitly; no production APIs or permissions are mocked/modified.
@@ -148,6 +150,25 @@ async function download(popup, format) {
   throw new Error(`Download did not finish: ${await popup.locator('#status').textContent()}`);
 }
 try {
+  await context.route('https://chat.deepseek.com/**', route => route.fulfill({contentType:'text/html; charset=utf-8',body:`
+    <title>排序实验 - DeepSeek</title><aside>不要保存侧栏</aside>
+    <div class="ds-message">如何排序？</div>
+    <div class="ds-message"><div class="ds-markdown"><p>调用函数</p>
+    <div class="ds-code-block"><div>复制代码</div><pre><code>sorted(items)</code></pre></div>
+    <table><thead><tr><th>结果</th></tr></thead><tbody><tr><td>升序</td></tr></tbody></table></div></div>
+    <div class="ds-message">继续</div><div class="ds-message"><div class="ds-markdown">第二轮回答</div></div>`}));
+  await source.goto('https://chat.deepseek.com/a/chat/s/test');
+  const ds=await openPopup();
+  assert.ok(await ds.evaluate(()=>!document.querySelector('#batch').hidden && !document.querySelector('.preference').hidden));
+  await ds.screenshot({path:'artifacts/deepseek-popup.png'});
+  for(const fmt of ['md','html']){
+    const {content}=await download(ds,fmt);
+    assert.match(content,/如何排序？[\s\S]*DeepSeek[\s\S]*sorted[\s\S]*升序[\s\S]*第二轮回答/);
+    assert.doesNotMatch(content.split('<script')[0],/不要保存侧栏|复制代码/);
+    if(fmt==='md')assert.match(content,/## DeepSeek/);
+  }
+  await ds.close();
+  report.push('DeepSeek two-turn HTML and Markdown toolbar downloads passed.');
   await source.goto('https://chatgpt.com/c/export-fixture');
   let popup = await openPopup();
   assert.equal(await popup.evaluate(() => document.querySelector('#floating-enabled')?.checked), true, 'Popup provides an enabled-by-default floating control');
@@ -157,7 +178,7 @@ try {
   await source.waitForFunction(() => document.querySelector('#chatkeeper-widget')?.hidden === false);
   assert.equal(await popup.locator('#title').inputValue(), '用 Python 整理阅读笔记');
   assert.equal(await popup.locator('#export').isEnabled(), true);
-  assert.equal(await popup.locator('#export').textContent(), '导出全部');
+  assert.equal(await popup.locator('#export').textContent(), '导出本页');
   assert.doesNotMatch(await popup.locator('body').innerText(), /采集|补采|导出范围/);
   assert.equal(apiCalls.length, 0, 'Opening the popup must not start history requests');
   await popup.screenshot({ path: 'artifacts/popup.png' });
@@ -320,7 +341,7 @@ try {
   popup = await openPopup(); await popup.locator('#export').click();
   await popup.waitForFunction(() => document.querySelector('#status').textContent.includes('文件未保存') && !document.querySelector('#export').disabled);
   assert.doesNotMatch(await popup.locator('#status').textContent(), /已保存：|下载已开始/);
-  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: resolve('artifacts/downloads'), eventsEnabled: true });
+  await browserCdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath, eventsEnabled: true });
   const retriedSave = await download(popup, 'md'); assert.match(retriedSave.content, /每周回顾一次/);
   await popup.close();
   report.push('A browser-denied save that returns a download ID is reported as unsaved in the popup, and a manual retry confirms an actual completed file.');
@@ -680,7 +701,7 @@ try {
   await source.goto('https://example.com/');
   popup = await openPopup();
   assert.equal(await popup.locator('#export').isDisabled(), true);
-  assert.match(await popup.locator('#status').textContent(), /ChatGPT/);
+  assert.equal(await popup.locator('#status').textContent(),'请打开 ChatGPT 或 DeepSeek 的页面再进行导出');
   report.push('Streaming responses and unsupported websites are blocked.');
   assert.deepEqual(errors, []);
   await writeFile('artifacts/browser-report.json', JSON.stringify({ browser: context.browser()?.version(), fixtureOnly: true, status: 'passed', results: report, errors }, null, 2));

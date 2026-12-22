@@ -13,7 +13,7 @@ export async function saveDownload(payload: DownloadRequest, progress: (message:
   try {created = await chrome.runtime.sendMessage(payload);}
   catch (error) {
     if (/extension context invalidated/i.test(String(error))) throw error;
-    if (/receiving end does not exist/i.test(String(error))) throw new Error('扩展连接已断开，请重新加载扩展并刷新 ChatGPT 页面后重试。');
+    if (/receiving end does not exist/i.test(String(error))) throw new Error('扩展连接已断开，请重新加载扩展并刷新当前页面后重试。');
     return current() ? unconfirmed : '';
   }
   if (!current()) return '';

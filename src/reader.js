@@ -1,5 +1,12 @@
 // This trusted, self-contained reader is embedded in the exported document.
 (() => {
+  document.addEventListener('click',event=>{
+    const link=event.target.closest?.('a[download][data-image]');
+    const img=link && document.getElementById(link.dataset.image);
+    if(!(img instanceof HTMLImageElement) || !img.src.startsWith('data:image/'))return;
+    link.href=img.src;
+    setTimeout(()=>link.href='#'+img.id,0);
+  });
   const search = document.getElementById('reader-search');
   const counter = document.getElementById('search-count');
   const empty = document.getElementById('empty');

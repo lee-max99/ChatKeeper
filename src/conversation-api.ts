@@ -21,7 +21,7 @@ function exportable(message: RecordValue | undefined): message is RecordValue {
 export function conversationId(url: string): string {
   assertChatGPT(url);
   const id = new URL(url).pathname.match(/(?:^|\/)c\/([a-zA-Z0-9-]+)\/?$/)?.[1];
-  if (!id) throw new Error('请打开一条已保存的 ChatGPT 对话后再导出。');
+  if (!id) throw new Error('请打开 ChatGPT 或 DeepSeek 的页面再进行导出');
   return id;
 }
 
@@ -51,7 +51,15 @@ function messageText(message: RecordValue, warnings: Set<string>, convertUi = tr
   return text;
 }
 
-export function normalizeConversation(raw: unknown, url: string, visibleIds: string[] = [], options: { retryMissingMessages?: boolean } = {}): Conversation {
+// Replace the accessor on the first read or write so the raw API object can be released.
+function lazyField<T extends object,K extends keyof T>(item:T,key:K,read:()=>T[K]){
+  const set=(value:T[K])=>Object.defineProperty(item,key,{value,enumerable:true,configurable:true,writable:true});
+  Object.defineProperty(item,key,{enumerable:true,configurable:true,get(){
+    const value=read();set(value);return value;
+  },set});
+}
+
+export function normalizeConversation(raw: unknown, url: string, visibleIds: string[] = [], options: { retryMissingMessages?: boolean; deferAnswers?:boolean } = {}): Conversation {
   conversationId(url);
   const data = record(raw); const mapping = record(data?.mapping);
   if (!mapping || typeof data?.current_node !== 'string') throw new Error('未能读取完整对话，网页数据格式可能已更新。');
@@ -112,17 +120,43 @@ export function normalizeConversation(raw: unknown, url: string, visibleIds: str
       warnings.add('保存记录中仍有未完成标记，已导出当前保存的内容；部分回答可能尚未完整保存。');
     }
     if (typeof message.id !== 'string') throw new Error('消息标识不完整，未生成文件。');
-    const markdown = messageText(message, warnings);
-    const rawText = role === 'assistant' ? messageText(message, new Set(), false) : '';
-    const images = messageImages(message);
-    messages.push({ id: message.id, stable: true, role, html: '', markdown, ...(rawText.includes('<') ? { uiSource: rawText } : {}), ...(images.length ? {images} : {}) });
+    const body=record(message.content);
+    if(!body)throw new Error('消息正文结构无法识别，未生成文件。');
+    const item:ChatMessage={id:message.id,stable:true,role,html:''};
+    const prepareText=()=>{
+      const markdown=messageText(message,warnings);
+      const parts=Array.isArray(body.parts)?body.parts:[body.text];
+      const raw=role==='assistant' && parts.some(p=>String(record(p)?.text ?? p).includes('<'))
+        ? messageText(message,new Set(),false) : '';
+      return {markdown,uiSource:raw.includes('<') ? raw : undefined};
+    };
+    if(options.deferAnswers && role==='assistant'){
+      let text:ReturnType<typeof prepareText>|undefined;
+      for(const key of ['markdown','uiSource'] as const){
+        lazyField(item,key,()=> (text ??= prepareText())[key]);
+      }
+    }else{
+      const {markdown,uiSource}=prepareText();
+      item.markdown=markdown;
+      if(uiSource)item.uiSource=uiSource;
+    }
+    lazyField(item,'images',()=>{
+      const images=messageImages(message);
+      return images.length ? images : undefined;
+    });
+    messages.push(item);
   }
   if (!messages.length) throw new Error('这条对话没有可以导出的消息。');
-  return { title: typeof data.title === 'string' && data.title.trim() ? data.title : 'ChatGPT 对话', url,
+  const result:Conversation={ title: typeof data.title === 'string' && data.title.trim() ? data.title : 'ChatGPT 对话', url,
     exportedAt: new Date().toISOString(), messages, warnings: [...warnings], source: 'api', sourceMessageIds: nodes.map(node => aliases.get(node)!) };
+  if(options.deferAnswers)lazyField(result,'warnings',()=>{
+    for(const message of messages)void message.markdown;
+    return [...warnings];
+  });
+  return result;
 }
 
-export async function readConversation(url: string, visibleIds: string[], signal: AbortSignal): Promise<Conversation> {
+export async function readConversation(url: string, visibleIds: string[], signal: AbortSignal,deferAnswers=false): Promise<Conversation> {
   const id = conversationId(url);
   if (signal.aborted) throw new Error('导出已取消。');
   const controller = new AbortController();
@@ -150,7 +184,7 @@ export async function readConversation(url: string, visibleIds: string[], signal
     for (let attempt = 0; ; attempt++) {
       const raw = await get(`/backend-api/conversation/${encodeURIComponent(id)}`, { Authorization: `Bearer ${session.accessToken}` });
       if (signal.aborted) throw new Error('导出已取消。');
-      try { return normalizeConversation(raw, url, visibleIds, { retryMissingMessages: attempt < 2 }); }
+      try { return normalizeConversation(raw, url, visibleIds, { retryMissingMessages: attempt < 2,deferAnswers }); }
       catch (error) {
         if (!(error instanceof SavedMessageNotFound) || attempt >= 2) throw error;
         await wait(attempt === 0 ? 400 : 1000);

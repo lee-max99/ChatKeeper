@@ -21,7 +21,7 @@ export function mountFloatingSelection(root: ShadowRoot, controls: {
     clear.disabled = !chosen.size || controls.downloading();
     root.querySelectorAll<HTMLInputElement | HTMLButtonElement>('#range-from, #range-to, #select-range').forEach(input => {input.disabled = !ready || controls.downloading();});
     root.querySelectorAll<HTMLInputElement>('#questions input[type=checkbox]').forEach(input => {
-      input.checked = chosen.has(input.value); input.disabled = controls.downloading();
+      input.checked = chosen.has(input.value); input.disabled = !ready || controls.downloading();
     });
     if (active) root.querySelectorAll<HTMLButtonElement>('#questions button').forEach(button => { button.disabled = controls.downloading(); });
   }
@@ -30,7 +30,7 @@ export function mountFloatingSelection(root: ShadowRoot, controls: {
     tools.hidden = !active; root.getElementById('panel')!.classList.toggle('selecting', active);
     count.textContent = ready ? `已选 ${chosen.size} 组问答` : '读取完整目录…';
     lock();
-    controls.availability(active ? `导出所选 · ${chosen.size} 组` : '导出全部', active && (!ready || !chosen.size));
+    controls.availability(active ? `导出所选 · ${chosen.size} 组` : '导出本页', active && (!ready || !chosen.size));
   }
   function toggle(id: string): void {
     if (!active || !ready || controls.downloading()) return;
@@ -80,7 +80,7 @@ export function mountFloatingSelection(root: ShadowRoot, controls: {
     checkbox(entry: OutlineEntry, index: number): HTMLInputElement {
       const input = document.createElement('input'); input.type = 'checkbox'; input.value = entry.identity;
       input.setAttribute('aria-label', `选择第 ${index + 1} 组问答：${entry.text}`); input.checked = chosen.has(entry.identity);
-      input.disabled = controls.downloading(); input.addEventListener('change', () => toggle(entry.identity));
+      input.disabled = !ready || controls.downloading(); input.addEventListener('change', () => toggle(entry.identity));
       return input;
     },
     prepareExport(): (data: Conversation) => Conversation {

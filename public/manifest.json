@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ChatKeeper",
-  "version": "1.2",
-  "description": "通过提问目录定位当前 ChatGPT 对话，将完整记录保存为 Markdown 或离线 HTML。内容在本地处理。",
+  "version": "1.7.2",
+  "description": "将 ChatGPT 和 DeepSeek 对话保存为 Markdown 或离线 HTML。内容在本地处理。",
   "minimum_chrome_version": "109",
   "permissions": [
     "activeTab",
@@ -31,10 +31,11 @@
     "service_worker": "background.js"
   },
   "content_scripts": [{
-    "matches": ["https://chatgpt.com/*"],
+    "matches": ["https://chatgpt.com/*","https://chat.deepseek.com/*"],
     "js": ["content.js"],
     "run_at": "document_idle"
   }],
+  "web_accessible_resources": [{"resources":["batch.html","offline-export.js"],"matches":["https://chatgpt.com/*","https://chat.deepseek.com/*"]}],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
   }

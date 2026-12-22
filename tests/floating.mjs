@@ -106,7 +106,7 @@ try {
   assert.deepEqual(await items.locator('.question-text').allTextContents(), prompts);
   assert.equal(await widget.locator('#export, input[name="format"]').count(), 0);
   assert.equal(await widget.locator('#download').isVisible(), true);
-  assert.equal(await widget.locator('#download').textContent(), '导出全部');
+  assert.equal(await widget.locator('#download').textContent(), '导出本页');
   await page.locator('body > header').click();
   assert.equal(await widget.locator('#panel').isVisible(), true);
   await page.screenshot({ path: 'artifacts/floating-panel.png' });
@@ -395,7 +395,7 @@ try {
   worker = await replacementWorker;
   await widget.locator('#download').click();
   await page.waitForFunction(() => document.querySelector('#chatkeeper-widget').shadowRoot.querySelector('#download-status').textContent.includes('扩展连接已失效'), undefined, { timeout: 6000 });
-  assert.match(await widget.locator('#download-status').textContent(), /刷新 ChatGPT 页面/);
+  assert.match(await widget.locator('#download-status').textContent(), /扩展连接已失效，请刷新当前页面后再下载/);
   assert.equal(await worker.evaluate(async () => (await chrome.downloads.search({})).length), beforeInvalidatedDownload);
   await page.reload(); await widget.locator('#launcher').waitFor({ state: 'visible' }); await widget.locator('#launcher').click();
   const recoveredMarkdown = await download('md');
@@ -432,7 +432,7 @@ try {
   await widget.locator('#questions input[type=checkbox]').nth(1).check();
   const duplicateMarkdown = await download('md'); assert.match(duplicateMarkdown, /回答 1/); assert.doesNotMatch(duplicateMarkdown, /回答 2/);
   await widget.locator('#select-mode').click();
-  assert.equal(await widget.locator('#questions input[type=checkbox]').count(), 0); assert.equal(await widget.locator('#download').textContent(), '导出全部');
+  assert.equal(await widget.locator('#questions input[type=checkbox]').count(), 0); assert.equal(await widget.locator('#download').textContent(), '导出本页');
   const fullAfterSelection = await download('md'); assert.match(fullAfterSelection, /选择测试：最后一个问题/);
   const readsBeforeReturning = requests.length;
   await widget.locator('#select-mode').click(); await widget.locator('#questions input[type=checkbox]').first().waitFor();
@@ -502,7 +502,9 @@ try {
     main.addEventListener('scroll', load);
   });
   await widget.locator('.question-jump').first().click();
-  await widget.locator('.question-status').first().waitFor({state:'visible'});
+  await widget.locator('.nav-spinner').first().waitFor({state:'visible'});
+  assert.equal(await items.first().getAttribute('data-unmounted'), '');
+  assert.equal(await items.last().getAttribute('data-unmounted'), null);
   assert.match(await widget.locator('.question-status').first().textContent(), /正在加载/);
   assert.equal(await widget.locator('#download-status').textContent(), '');
   await page.waitForFunction(() => { const node = document.querySelector('#auto-loaded-question'); const top = node?.getBoundingClientRect().top; return top >= 70 && top < 110; });

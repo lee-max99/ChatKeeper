@@ -7,7 +7,7 @@ async function setup() {
   vi.resetModules();
   document.body.innerHTML = '<div data-message-author-role="user" data-message-id="one">问题</div>';
   let listener: any;
-  vi.stubGlobal('chrome', { runtime: { id: 'test-extension', onMessage: { addListener(fn: any) { listener = fn; } } } });
+  vi.stubGlobal('chrome', { runtime: { id: 'test-extension', onConnect: {addListener: vi.fn()}, onMessage: { addListener(fn: any) { listener = fn; } } } });
   window.history.replaceState({}, '', '/c/one');
   await import('../src/content');
   return (type: string) => { let response: any; listener({ type }, { id: 'test-extension' }, (value: any) => { response = value; }); return response; };

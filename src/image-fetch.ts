@@ -11,28 +11,42 @@ export async function imageResponseData(response: Response): Promise<string> {
   const mime = response.headers.get('content-type')?.split(';')[0].toLowerCase();
   if (!response.ok || !mime || !/^image\/(png|jpeg|webp|gif|avif)$/.test(mime) || Number(response.headers.get('content-length')) > 5_000_000) throw new Error('图片不可读取或格式不支持。');
   const reader = response.body?.getReader(); if (!reader) throw new Error('图片为空。');
-  const chunks: Uint8Array[] = []; let size = 0;
+  const chunks: BlobPart[] = []; let size = 0;
   try {
     while (true) {
       const {done, value} = await reader.read(); if (done) break;
-      size += value.length; if (size > 5_000_000) throw new Error('图片超过 5 MB。'); chunks.push(value);
+      size += value.length; if (size > 5_000_000) throw new Error('图片超过 5 MB。'); chunks.push(value as Uint8Array<ArrayBuffer>);
     }
   } finally { await reader.cancel().catch(() => {}); }
   if (!size) throw new Error('图片为空。');
-  const bytes = new Uint8Array(size); let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const blob=new Blob(chunks,{type:mime});
+  chunks.length=0;
+  const bytes=new Uint8Array(await blob.slice(0,32).arrayBuffer());
   const head = String.fromCharCode(...bytes.subarray(0,32));
   const signature = mime === 'image/png' ? head.startsWith('\x89PNG\r\n\x1a\n') && head.slice(12,16) === 'IHDR' :
     mime === 'image/jpeg' ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 :
     mime === 'image/gif' ? /^GIF8[79]a/.test(head) : mime === 'image/webp' ? head.startsWith('RIFF') && head.slice(8,12) === 'WEBP' : head.slice(4,8) === 'ftyp' && /avif|avis/.test(head);
   if (!signature) throw new Error('返回内容不是有效图片。');
   if (typeof createImageBitmap === 'function') {
-    const decoded = await createImageBitmap(new Blob([bytes], {type:mime}));
+    const decoded = await createImageBitmap(blob);
     if (!decoded.width || !decoded.height) { decoded.close(); throw new Error('图片无法解码。'); }
     decoded.close();
   }
-  let binary = ''; for (let from = 0; from < size; from += 8192) binary += String.fromCharCode(...bytes.subarray(from, from + 8192));
-  return `data:${mime};base64,${btoa(binary)}`;
+  if(typeof FileReader!=='undefined'){
+    return new Promise((resolve,reject)=>{
+      const conversion=new FileReader();
+      conversion.onload=()=>resolve(String(conversion.result));
+      conversion.onerror=()=>reject(conversion.error);
+      conversion.readAsDataURL(blob);
+    });
+  }
+  // Worker fallback: 3-byte aligned blocks avoid internal base64 padding.
+  const output:string[]=[];
+  for(let from=0;from<size;from+=24576){
+    const block=new Uint8Array(await blob.slice(from,from+24576).arrayBuffer());
+    output.push(btoa(String.fromCharCode(...block)));
+  }
+  return 'data:'+mime+';base64,'+output.join('');
 }
 export async function fetchExportImages(data: Conversation, current: () => boolean = () => true, progress: (text: string) => void = () => {}, signal?: AbortSignal): Promise<Conversation> {
   if (!data.messages.some(message => message.images?.length)) return data;

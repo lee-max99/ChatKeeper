@@ -1,58 +1,111 @@
-# ChatKeeper · v1.2
+<div align="center">
 
-我写的一个 ChatGPT 浏览器插件，用来查找提问、保存对话。支持 Chrome / Edge，可以导出 Markdown 或带目录、搜索的离线 HTML，无需 API Key。
+<img src="./public/icons/128.png" alt="ChatKeeper" width="96" height="96" />
 
-## 界面
+# ChatKeeper
 
-工具栏弹窗
+**给 ChatGPT 和 DeepSeek 加个提问目录，把想留的对话存到本地。**
 
-![工具栏弹窗](docs/images/toolbar.png)
+[![下载最新版本](https://img.shields.io/github/v/release/lee-max99/ChatKeeper?style=for-the-badge&label=Download&color=0969da)](https://github.com/lee-max99/ChatKeeper/releases/latest)
 
-浮动目录
+[下载安装包](https://github.com/lee-max99/ChatKeeper/releases/latest) · [更新记录](./CHANGELOG.md) · [问题反馈](https://github.com/lee-max99/ChatKeeper/issues)
 
-![浮动目录](docs/images/outline.png)
+</div>
 
-## 安装
+## 🌱 为什么做 ChatKeeper
 
-[下载已发布版本](https://github.com/lee-max99/ChatKeeper/releases/latest) · [所有版本](https://github.com/lee-max99/ChatKeeper/releases)
+一段对话聊了几十轮，想回头找某个回答时，我往往还记得自己当时是怎么问的，却记不清要往上翻多久。
 
-1. 下载并解压安装包。
-2. 打开 `chrome://extensions` 或 `edge://extensions`，开启开发者模式。
-3. 点击“加载已解压的扩展程序”，选择包含 `manifest.json` 的解压目录。
+所以我把每次提问都做成了目录。点一下就能跳回原文，想整理成笔记时，勾上有用的几轮问答就能导出。
 
-更新时替换原目录的文件，重新加载扩展，再刷新 ChatGPT 页面。请保留安装目录。目前尚未上架商店。
+## ✨ 界面预览
 
-## 使用
+ChatKeeper 支持 Chrome 和 Edge。登录 ChatGPT 或 DeepSeek 网页版就能用，无需 API Key。
 
-打开已保存的 ChatGPT 对话，等待回答结束，点击页面右侧的小按钮。
+| 工具栏弹窗 | 页面提问目录 |
+| :---: | :---: |
+| <img src="./docs/images/popup.png" alt="工具栏里的导出本页和批量导出按钮" width="300" /> | <img src="./docs/images/questions.png" alt="提问目录和搜索框" width="290" /> |
 
-- **提问目录**：点击跳转，定位状态显示在对应条目旁，找到后短暂高亮目标；历史提问尚未加载时会自动滚动加载。手动操作聊天页或按 Esc 可停止定位。
-- **搜索**：筛选目录中的提问，不影响已经勾选的内容。
-- **选择问答**：勾选问答，支持不连续选择；展开“按序号选取”可选择范围。右侧箭头可定位核对，保留勾选。
-- **导出**：选择 Markdown / HTML，点击“导出全部”或“导出所选”；工具栏图标导出当前会话全部问答。
+### 一次导出多条对话
 
-退出选择会保留当前会话的勾选，重新进入可继续选择；普通模式仍导出全部。点击“清空”、切换会话或刷新页面会清除选择。
+在工具栏里点「批量导出」，勾选想保存的对话，选好 HTML 或 Markdown，再点「导出 ZIP」。每条对话会单独保存成一个文件。
 
-普通对话可直接从保存记录导出。需要保存复杂图表时，建议从浏览器工具栏点击 ChatKeeper 导出 HTML，以便授予当前标签页临时截图权限。可用的 SVG 优先保留，部分无法直接保存的组件会尝试局部截图。图片读取失败时，图文卡片可保留灰色占位。需要加载历史图表或卡片时，扩展会短暂滚动聊天页并在完成后恢复阅读位置。读取记录、保存图片、等待浏览器保存会分别显示状态。确认完成后显示“已保存”；部分图片缺失会显示数量。结果待确认时请先按 Ctrl+J 查看下载列表，再决定是否重试。扩展更新后若提示连接失效，刷新 ChatGPT 页面即可。
+![勾选三条普通对话，准备导出 ZIP](./docs/images/batch.png)
 
-## 说明
+### 按 ChatGPT 项目导出
 
-导出的是当前会话的一条回答分支，不包含账号全部历史。点击下载时尝试读取聊天原图并嵌入文件：HTML 可离线显示并通过“保存图片”单独下载，Markdown 使用内嵌图片链接（阅读器需支持 data URL）。音频和其他附件保留名称或可用链接。图片读取失败会明确提示并保留聊天正文。保存记录仍带未完成标记时，导出文件会提醒内容可能尚未完整保存。
+点击左侧的项目名可以查看其中的对话。勾选项目名前的复选框，就能一次选中整个项目里的对话。也可以只勾选右侧的几条。
 
-HTML 支持常见静态卡片、紧凑标签、流程布局和 SVG 示意图，可展开多行数组、索引循环与局部静态常量，支持有限的数值坐标计算。可识别的柱状图、折线图及雷达图会保存为离线矢量图，下方可展开查看原始数据；手机上可在图表区域横向滑动。雷达图需要完整的非负数值和统一量程；无法识别时保留数据表。Markdown 保留图表数据表及 SVG 文字说明。
+![选中 STM32 开发项目及其中的两条对话](./docs/images/project.png)
 
-离线文件不运行交互组件。复杂或无法识别的内容会保留静态文字或数据，不能保证与原页面完全一致。
+### 离线查找对话
 
-包含动态组件、图文卡片或流程图的回答会优先保存当前页面中可匹配的静态内容，包括来源链接、缩略图、控件值和 SVG 颜色。空白预览对应的离线图表会使用会话中存有的完整矢量图。自动补载有时间上限，仍未加载的内容和隔离框架依赖会话保存的数据。更新扩展后需刷新聊天页并重新导出。
+普通对话和项目可以一起导出。解压 ZIP 后，打开 `index.html`，就能按标题或项目名搜索。点击标题即可打开对应的文件。
 
-支持 PNG、JPEG、WebP、GIF 和 AVIF，单张图片上限 5 MB。图片过大或无法读取时保留说明，正文仍可保存。
+![离线首页按 STM32 开发和普通对话分组展示五个文件](./docs/images/archive.png)
 
-HTML 中，图文卡片的缩略图无法嵌入时保留空白。正文里的普通链接可打开，网页来源胶囊会省略。
+## 🚀 主要功能
 
-插件依赖 ChatGPT 网页内部接口，网页变化可能影响使用。不支持临时对话、分享页面及尚未保存的对话。
+| 功能 | 说明 |
+| :--- | :--- |
+| 提问目录 | 按顺序列出当前对话里的提问，输入关键词筛选，点击跳转到原文。 |
+| 选择问答 | 可以挑几轮不连续的问答，也可以按序号范围选取。 |
+| Markdown | 把选中的问答或整段对话导出为 Markdown，方便整理笔记。 |
+| 离线 HTML | 用浏览器打开就能看，带目录和搜索，尽量保留图片、表格和图表。 |
+| 批量导出 | 按标题搜索并勾选多条对话，打包成 ZIP。解压后打开 `index.html` 就能搜索和浏览。 |
+| 项目导出 | 支持按文件夹整理自己创建的 ChatGPT 项目中的对话，不包含项目文件。 |
 
-对话处理在本地完成，不上传到第三方，也不保存登录令牌。扩展只记住浮窗位置、开关和导出格式。[隐私说明](docs/privacy.md)
+## 🧩 安装
 
-第三方依赖许可见安装包中的 `THIRD_PARTY_NOTICES.txt`。
+### [下载 ChatKeeper 最新版本](https://github.com/lee-max99/ChatKeeper/releases/latest)
 
-[更新记录](CHANGELOG.md) · [问题反馈](https://github.com/lee-max99/ChatKeeper/issues)
+### 安装步骤
+
+1. 在 [Releases](https://github.com/lee-max99/ChatKeeper/releases/latest) 下载 `ChatKeeper-版本号.zip`，解压到一个固定目录。
+2. 打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
+4. 刷新已打开的 [ChatGPT](https://chatgpt.com/) 或 [DeepSeek](https://chat.deepseek.com/) 页面。
+
+### 更新插件
+
+请保留解压目录。更新时，用新版文件覆盖原目录，在扩展管理页重新加载 ChatKeeper，再刷新对话页面。
+
+## 📖 怎么用
+
+- **找一条回答**　点开页面右侧的目录，搜一下提问里的关键词，点击对应条目。
+- **导出整段对话**　在浏览器工具栏点击 ChatKeeper，选择 Markdown 或 HTML，点击「导出本页」。
+- **只保存几轮问答**　在目录里进入选择模式，勾选问答，选好格式后点击「导出所选」。
+- **批量备份对话**　在工具栏点击「批量导出」，勾选需要保存的对话或项目，点击「导出 ZIP」。
+
+### 导出格式怎么选
+
+| 格式 | 适用场景 |
+| :--- | :--- |
+| Markdown | 整理笔记、二次编辑、导入笔记软件。 |
+| HTML | 离线阅读，尽量保留图片和图表。 |
+
+建议等回答生成完再导出。临时对话和分享页暂不支持。复杂交互组件会尽量保存为静态内容，部分原图和附件可能无法保存。
+
+## 🔒 隐私
+
+对话在浏览器本地处理。ChatKeeper 不会把对话上传到第三方服务器，也不保存登录令牌。除了浮窗位置、开关和导出格式，批量导出还会在本地缓存对话标题、ID 等目录信息。
+
+[隐私说明](./docs/privacy.md)
+
+## 💬 问题反馈
+
+使用过程中遇到问题，或者有什么想要的功能，欢迎提 [Issue](https://github.com/lee-max99/ChatKeeper/issues)。
+
+如果觉得这个插件还不错，也欢迎点个 ⭐ Star。
+
+## 💖 赞助
+
+如果这个ChatKeeper 对你有帮助的话，欢迎请我喝杯coffee~
+
+<details>
+  <summary><img src="./docs/images/wechat-tip.svg" alt="微信赞赏，点击展开或收起二维码" width="268" /></summary>
+
+  <p align="center">
+    <img src="./docs/images/sponsor.jpg" alt="微信赞赏码" width="420" />
+  </p>
+</details>

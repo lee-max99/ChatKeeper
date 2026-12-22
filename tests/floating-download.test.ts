@@ -20,8 +20,7 @@ it('shows record, image and browser-save stages while keeping the matching cance
   expect(root.getElementById('download')!.textContent).toContain('保存图片');
   expect((root.getElementById('download-cancel') as HTMLButtonElement).hidden).toBe(false);
   finishImage(new Response(Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]),{headers:{'Content-Type':'image/png'}}));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(root.getElementById('download')!.textContent).toContain('等待保存');
+  await vi.waitFor(()=>expect(root.getElementById('download')!.textContent).toContain('等待保存'));
   expect((root.getElementById('download-cancel') as HTMLButtonElement).hidden).toBe(true);
   finishCreate({ok:true,id:7});await vi.advanceTimersByTimeAsync(0);
   expect(root.getElementById('download-status')!.textContent).toContain('已保存：对话.md');controls.reset();
@@ -52,7 +51,7 @@ it('waits for browser confirmation and reports an interruption instead of claimi
   const data = { title: '当前会话', url: location.href, exportedAt: '', warnings: [], messages: [{ id: 'u', stable: true, role: 'user' as const, html: '', markdown: '保存记录' }] };
   const bridge = (type: string) => type === 'CK_INFO' ? { ok: true, data: { generating: false } } : type === 'CK_STATUS' ? { ok: true, state: 'done', data } : { ok: true };
   const controls = mountFloatingDownload(root, bridge, () => {}, () => {});
-  controls.start('download'); await vi.advanceTimersByTimeAsync(0);
+  controls.start('download'); await vi.advanceTimersByTimeAsync(0);await vi.dynamicImportSettled();
   expect(root.getElementById('download-status')!.textContent).not.toContain('下载已开始');
   expect(controls.busy).toBe(true);
   await vi.advanceTimersByTimeAsync(500);
@@ -70,7 +69,7 @@ it('does not start a file when a selected question disappears from the fresh sav
   const data = { title: '当前会话', url: location.href, exportedAt: '', warnings: [], messages: [{ ...old, id: 'new', markdown: '另一路径的提问' }] };
   const bridge = (type: string) => type === 'CK_INFO' ? { ok: true, data: { generating: false } } : type === 'CK_STATUS' ? { ok: true, state: 'done', data } : { ok: true };
   const controls = mountFloatingDownload(root, bridge, () => {}, () => {}, { prepareExport: () => fresh => selectQuestionGroups(fresh, [old]) });
-  controls.start('download'); await vi.advanceTimersByTimeAsync(0);
+  controls.start('download'); await vi.advanceTimersByTimeAsync(0);await vi.dynamicImportSettled();
   expect(send).not.toHaveBeenCalled(); expect(controls.busy).toBe(false);
   expect(root.getElementById('download-status')!.textContent).toContain('所选提问已变化');
   controls.reset();
@@ -91,7 +90,7 @@ it.each(['md', 'html'])('snapshots the selection before an outline read complete
     prepareExport: () => { const snapshot = choices.map(item => ({ ...item })); return fresh => selectQuestionGroups(fresh, snapshot); },
   });
   controls.start('outline'); (root.getElementById('download-format') as HTMLSelectElement).value = format;
-  controls.start('download'); job = { ok: true, state: 'done', data }; await vi.advanceTimersByTimeAsync(200);
+  controls.start('download'); job = { ok: true, state: 'done', data }; await vi.advanceTimersByTimeAsync(200);await vi.dynamicImportSettled();
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls[0][0]).toMatchObject({ content: expect.stringContaining('所选提问') });
   expect(send.mock.calls[0][0]).toMatchObject({ content: expect.stringContaining('所选回答') });
@@ -133,11 +132,11 @@ it.each(['throw', 'reject'])('explains an invalidated extension context during d
   const data = { title: '当前会话', url: location.href, exportedAt: '', warnings: [], messages: [{ id: 'u', stable: true, role: 'user' as const, html: '', markdown: '完整保存记录' }] };
   const bridge = (type: string) => type === 'CK_INFO' ? { ok: true, data: { generating: false } } : type === 'CK_STATUS' ? { ok: true, state: 'done', data } : { ok: true };
   const controls = mountFloatingDownload(root, bridge, () => {}, () => {});
-  controls.start('download'); await vi.advanceTimersByTimeAsync(0);
-  expect(root.getElementById('download-status')!.textContent).toBe('扩展连接已失效，请刷新 ChatGPT 页面后再下载。');
+  controls.start('download'); await vi.advanceTimersByTimeAsync(0);await vi.dynamicImportSettled();
+  expect(root.getElementById('download-status')!.textContent).toBe('扩展连接已失效，请刷新当前页面后再下载。');
   expect(controls.busy).toBe(false);
   send.mockImplementation(async () => ({ ok: true, id: 7, state: 'complete', filename: '会话.md' }));
-  controls.start('download'); await vi.advanceTimersByTimeAsync(0);
+  controls.start('download'); await vi.advanceTimersByTimeAsync(0);await vi.dynamicImportSettled();
   expect(root.getElementById('download-status')!.textContent).toBe('已保存：会话.md');
   controls.reset();
 });

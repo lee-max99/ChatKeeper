@@ -1,6 +1,6 @@
 import { floatingStyle } from './floating-style';
 import { collectQuestions, outlinePageFingerprint, savedQuestionOutline, type OutlineEntry } from './question-outline';
-import { navigateQuestion } from './question-navigation';
+import { chatScroller, navigateQuestion, rememberPositions, type QuestionPosition } from './question-navigation';
 import { mountFloatingDownload } from './floating-download';
 import { mountFloatingSelection } from './floating-selection';
 import type { Conversation } from './types';
@@ -16,10 +16,11 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   <section id="panel" aria-label="ChatKeeper 提问目录" hidden><header id="drag-handle"><h2 id="title"></h2><button id="select-mode" type="button" aria-pressed="false" title="选择问答">选择问答</button><button id="minimize" title="收起" aria-label="收起提问目录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></header>
   <div class="summary"><span id="count" hidden></span><div class="search-row"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="question-search" type="search" placeholder="搜索提问" aria-label="搜索提问" autocomplete="off"></div><div id="selection-tools" hidden><span id="selected-count" aria-live="polite"></span><div><button id="select-all" type="button">全选</button><button id="clear-selection" type="button">清空</button></div><details id="selection-range"><summary>按序号选取</summary><div class="range-row"><input id="range-from" type="number" min="1" placeholder="起始" aria-label="起始提问序号"><span>—</span><input id="range-to" type="number" min="1" placeholder="结束" aria-label="结束提问序号"><button id="select-range" type="button">选取</button></div></details></div></div>
   <nav class="outline" aria-label="当前会话的提问"><ol id="questions"></ol><p id="search-empty" hidden>没有匹配的提问</p><div id="empty" hidden><p>页面提问未识别，可读取保存的目录。</p><button id="read-outline" type="button">读取目录</button></div></nav>
-  <footer class="downloads"><select id="download-format" aria-label="导出格式"><option value="md">Markdown</option><option value="html">HTML</option></select><button id="download" type="button">导出全部</button><div class="download-status" hidden><span id="download-status" role="status" aria-live="polite"></span><button id="download-retry" type="button" hidden>重试</button><button id="download-cancel" type="button" hidden>取消</button></div></footer></section>`;
+  <footer class="downloads"><select id="download-format" aria-label="导出格式"><option value="md">Markdown</option><option value="html">HTML</option></select><button id="download" type="button">导出本页</button><div class="download-status" hidden><span id="download-status" role="status" aria-live="polite"></span><button id="download-retry" type="button" hidden>重试</button><button id="download-cancel" type="button" hidden>取消</button></div></footer></section>`;
   const get = <T extends HTMLElement>(id: string) => root.getElementById(id) as T;
   const launcher = get<HTMLButtonElement>('launcher'); const panel = get('panel');
   const title = get('title'); const list = get('questions'); const count = get('count'); const empty = get('empty');
+  const positions = new Map<string, QuestionPosition>();
   let expanded = false; let lastUrl = ''; let dirty = true;
   let contentUrl = location.href; let waitingForContent = false;
   let contentVersion = 0; let observedContentVersion = 0;
@@ -31,17 +32,62 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   const questionVersion = (data?: Conversation) => JSON.stringify(data?.messages.filter(message => message.role === 'user').map(message => [message.id, message.markdown ?? message.html]));
   let position: Position | undefined; let dragged = false; let active = -1;
   let scrollFrame = 0;
+  let mounted:number[]=[];
+  const nearby=new Set<Element>();
+  const proximity=typeof IntersectionObserver==='undefined'?undefined:new IntersectionObserver(records=>{
+    for(const record of records){
+      if(record.isIntersecting)nearby.add(record.target);
+      else nearby.delete(record.target);
+    }
+    scheduleHighlight();
+  },{rootMargin:'100% 0px'});
+  function scheduleHighlight(){
+    if(!expanded || host.hidden || navigating || document.visibilityState==='hidden'||scrollFrame)return;
+    scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;highlight();});
+  }
+  function track(next:OutlineEntry[]){
+    proximity?.disconnect();nearby.clear();
+    mounted=[];
+    next.forEach((entry,index)=>{
+      if(!entry.target?.isConnected)return;
+      mounted.push(index);
+      if(expanded)proximity?.observe(entry.target);
+    });
+    mounted.sort((a,b)=>next[a].target!.compareDocumentPosition(next[b].target!)&Node.DOCUMENT_POSITION_PRECEDING?1:-1);
+  }
+  function rememberNearby(){
+    if(!mounted.length)return;
+    const local=mounted.filter(i=>nearby.has(entries[i].target!));
+    if(active>=0 && !local.includes(active))local.push(active);
+    if(!local.length)local.push(mounted[0]);
+    rememberPositions(local.map(i=>entries[i]),positions);
+  }
+  let viewport:HTMLElement|undefined;
+  let clicked:HTMLElement|null=null;
+  let settlingUntil=0;
   let navigationRun = 0; let navigating = false;
   let navigationStatus: {identity:string;text:string;loading:boolean} | undefined;
+  let previousStatus=-1;
   function paintNavigation(): void {
-    [...list.children].forEach((item,index) => {
+    const next=navigationStatus?entries.findIndex(e=>e.identity===navigationStatus?.identity):-1;
+    const changed=new Set([previousStatus,next]);
+    previousStatus=next;
+    for(const index of changed){
+      const item=list.children[index];
+      if(!item)continue;
       const state = navigationStatus?.identity === entries[index]?.identity ? navigationStatus : undefined;
       const status = item.querySelector<HTMLElement>('.question-status');
       if (status) {status.textContent = state?.text || '';status.hidden = !state?.text;}
-      item.querySelector('.question-button')?.setAttribute('aria-busy',String(Boolean(state?.loading)));
-    });
+      const button = buttons[index];
+      button.setAttribute('aria-busy', String(Boolean(state?.loading)));
+      button.toggleAttribute('data-retry', Boolean(state && !state.loading && state.text !== '已停止定位'));
+      button.title = state?.text || entries[index].text;
+      const jump = item.querySelector<HTMLElement>('.question-jump');
+      if (jump) jump.title = state?.text || '定位提问';
+    }
   }
   function stopNavigation(notify = false): void {
+    clicked=null;
     navigationRun++;
     if (!navigationStatus || (notify && !navigating)) {navigating = false;return;}
     if (navigating && notify && navigationStatus) navigationStatus = {...navigationStatus,text:'已停止定位',loading:false};
@@ -56,11 +102,31 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     const current = () => token === navigationRun && location.href === renderedUrl && expanded && !host.hidden;
     const progress = (text:string) => {if (current()) {navigationStatus = {identity:entry.identity,text,loading:true};paintNavigation();}};
     progress('正在定位…');
-    void navigateQuestion(entry,() => usingSavedOutline && saved ? savedQuestionOutline(saved,document) : collectQuestions(document),current,() => progress('正在加载，按 Esc 可停止'))
+    // Process edits that arrived in the same task as the click.
+    const records=observer.takeRecords();
+    if(records.length)onChanges(records);
+    let cached=entries;
+    const user=entry.element?.closest('[data-message-author-role="user"][data-message-id]');
+    let firstRead=!(user && entry.target?.isConnected && entry.target.contains(user) &&
+      user.getAttribute('data-message-id')===(entry.domIdentity || entry.identity));
+    const read=()=>{
+      if(firstRead||dirty||cached.some(item=>item.target&&!item.target.isConnected)){
+        firstRead=false; dirty=false;
+        cached=usingSavedOutline&&saved?savedQuestionOutline(saved,document):collectQuestions(document);
+      }
+      return cached;
+    };
+    void navigateQuestion(entry,read,current,() => progress('正在加载，按 Esc 可停止'), positions.get(entry.identity))
       .then(result => {
         if (!current()) return;
         navigating = false;
-        if (usingSavedOutline) {outlineFingerprint = outlinePageFingerprint(document);refreshAt = 0;}
+        if(result==='found'){
+          clicked=cached.find(e=>entry.identity ? e.identity===entry.identity : e.element===entry.element)?.target ?? null;
+          settlingUntil=performance.now()+900;
+        }
+        if (result === 'found' && !dirty && entry.target?.isConnected && cached.find(e=>e.identity===entry.identity)?.target===entry.target) {
+          navigationStatus=undefined; paintNavigation(); highlight(); return;
+        }
         navigationStatus = result === 'found' ? undefined : {identity:entry.identity,text:'暂时无法定位，点击可重试',loading:false};paintNavigation();dirty = true;update();
       }).catch(() => {
         if (!current()) return;
@@ -77,22 +143,69 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     host.style.right = `${right}px`; host.style.top = `${top}px`;
   }
   function highlight(): void {
-    if (!expanded || host.hidden || navigating || !entries.length) return;
-    const line = Math.min(140, innerHeight * .25); let current = entries.findIndex(entry => entry.target?.isConnected);
-    for (let index = 0; index < entries.length; index++) {
-      if (!entries[index].target?.isConnected) continue;
-      if (entries[index].target!.getBoundingClientRect().top <= line) current = index;
-      else break;
+    if (!expanded || host.hidden || navigating || !entries.length || document.visibilityState==='hidden') return;
+    if(!viewport?.isConnected)viewport=chatScroller(entries);
+    const nested=viewport && viewport!==document.scrollingElement ? viewport : null;
+    const origin=nested ? nested.getBoundingClientRect().top+nested.clientTop : 0;
+    const top=Math.max(0,origin);
+    const bottom=nested ? Math.min(innerHeight,origin+nested.clientHeight) : innerHeight;
+    if(bottom<=top)return;
+    const atStart=viewport && viewport.scrollTop<=0 && origin>=0;
+    const atEnd=!!viewport && viewport.scrollTop>0 &&
+      viewport.scrollHeight-viewport.clientHeight-viewport.scrollTop<=2;
+    const line=top+Math.min(240,(bottom-top)*.33);
+    let current=-1;
+    // Preserve an explicit jump while the browser animates, and when a short
+    // final answer prevents the requested question from aligning at the top.
+    if(clicked?.isConnected){
+      const index=entries.findIndex(e=>e.target===clicked);
+      const rect=clicked.getBoundingClientRect();
+      if(index>=0 && (performance.now()<settlingUntil ||
+        (rect.bottom>top && rect.top<bottom && (atEnd || Math.abs(rect.top-origin-80)<4))))current=index;
+      else clicked=null;
+    }
+    if(current<0){
+      // Mounted turns are in document order. Seek the reading line without
+      // measuring every earlier answer on each frame.
+      const limit=atEnd ? bottom-.01 : atStart ? top : line;
+      let lo=0,hi=mounted.length;
+      while(lo<hi){
+        const mid=(lo+hi)>>>1;
+        const node=entries[mounted[mid]].target;
+        if(!node?.isConnected){dirty=true;return;}
+        if(node.getBoundingClientRect().top<=limit)lo=mid+1;
+        else hi=mid;
+      }
+      const index=mounted[Math.max(0,lo-1)];
+      const rect=entries[index]?.target?.getBoundingClientRect();
+      if(rect?.height && rect.top<bottom)current=index;
     }
     if (active === current) return;
+    buttons[active]?.removeAttribute('aria-current');
     active = current;
-    buttons.forEach((button, index) => {
-      if (index === current) button.setAttribute('aria-current', 'location'); else button.removeAttribute('aria-current');
-    });
+    buttons[current]?.setAttribute('aria-current','location');
+    if(current>=0 && !positions.has(entries[current].identity))rememberPositions([entries[current]],positions);
   }
   function render(next: OutlineEntry[]): void {
+    if(navigationStatus && !navigationStatus.loading){
+      const row=next.find(e=>e.identity===navigationStatus?.identity);
+      if(!row || (row.target?.isConnected && navigationStatus.text!=='已停止定位')){
+        navigationStatus=undefined;
+        paintNavigation();
+      }
+    }
     const selecting = Boolean(selection?.active);
     if (selecting === renderedSelecting && next.length === entries.length && next.every((entry, index) => entry.element === entries[index].element && entry.target === entries[index].target && entry.text === entries[index].text && entry.identity === entries[index].identity && entry.domIdentity === entries[index].domIdentity)) return;
+    track(next);
+    if(!proximity || mounted.length<=12)rememberPositions(next, positions);
+    list.classList.toggle('long-list',next.length>100);
+    if (!selecting && !renderedSelecting && next.length===entries.length && next.every((e,i)=>e.identity && e.identity===entries[i].identity && e.text===entries[i].text)) {
+      next.forEach((entry,i)=>{
+        Object.assign(entries[i],entry,{domIdentity:entry.domIdentity});
+        buttons[i].toggleAttribute('data-unmounted',!entry.target?.isConnected && !positions.has(entry.identity));
+      });
+      return;
+    }
     renderedSelecting = selecting;
     const focused = root.activeElement;
     const focusedIndex = [...list.children].findIndex(item => item.contains(focused));
@@ -102,6 +215,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     const fragment = document.createDocumentFragment(); const renderedUrl = lastUrl;
     entries.forEach((entry, index) => {
       const item = document.createElement('li'); const button = document.createElement('button'); button.type = 'button';button.className = 'question-button';
+      button.toggleAttribute('data-unmounted', !entry.target?.isConnected && !positions.has(entry.identity));
       const number = document.createElement('span'); number.className = 'number'; number.textContent = String(index + 1).padStart(2, '0'); number.setAttribute('aria-hidden', 'true');
       const text = document.createElement('span'); text.className = 'question-text'; text.textContent = entry.text;
       const spinner = document.createElement('span');spinner.className = 'nav-spinner';spinner.setAttribute('aria-hidden','true');
@@ -141,7 +255,8 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     if (!value) stopNavigation();
     expanded = value; panel.hidden = !value; launcher.hidden = value;
     launcher.setAttribute('aria-expanded', String(value));
-    if (value) dirty = true;
+    if (value) {dirty=true;track(entries);}
+    else {proximity?.disconnect();nearby.clear();}
     place();
   }
   function update(): void {
@@ -155,19 +270,19 @@ export function mountFloating(bridge: (type: string) => unknown): void {
       selection?.reset();
       usingSavedOutline = false; outlineFingerprint = ''; refreshAt = 0; refreshRetries = 0;
       waitingForContent = Boolean(changedConversation && (contentUrl !== location.href || contentVersion <= observedContentVersion));
+      lastFingerprint=undefined;positions.clear();track([]);
       lastUrl = location.href; dirty = true;
       entries = []; buttons = []; active = -1; list.replaceChildren();
     }
     observedContentVersion = contentVersion;
     // Navigation checks the page independently; defer full directory work until it settles.
     if (!expanded || host.hidden || navigating) return;
-    const nextTitle = document.title.replace(/\s*[-–—|]\s*ChatGPT\s*$/i, '').trim() || '当前会话';
+    const nextTitle = document.title.replace(/\s*[-–—|]\s*(?:ChatGPT|DeepSeek)\s*$/i, '').trim() || '当前会话';
     if (title.textContent !== nextTitle) { title.textContent = nextTitle; title.title = nextTitle; }
     if (dirty) {
-      dirty = false;
+      dirty = false; viewport=undefined;
       staleQuestions = staleQuestions.filter(entry => entry.element?.isConnected);
-      const pageQuestions = collectQuestions(document);
-      const current: OutlineEntry[] = usingSavedOutline && saved && !waitingForContent ? savedQuestionOutline(saved, document) : pageQuestions;
+      const current: OutlineEntry[] = usingSavedOutline && saved && !waitingForContent ? savedQuestionOutline(saved, document) : collectQuestions(document);
       // A confirmed saved path belongs to this URL, including history shared with the previous chat.
       const next = usingSavedOutline && saved && !waitingForContent ? current :
         current.filter(entry => !staleQuestions.some(old => entry.element === old.element && entry.target === old.target && entry.text === old.text && entry.identity === (old.domIdentity ?? old.identity)));
@@ -180,7 +295,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
       }
       count.textContent = `${entries.length} 个提问`; empty.hidden = entries.length > 0;
       if (usingSavedOutline && saved && !waitingForContent) {
-        const fingerprint = outlinePageFingerprint(document);
+        const fingerprint = pageFingerprint();
         if (fingerprint !== outlineFingerprint) {
           outlineFingerprint = fingerprint; refreshAt = Date.now() + 800; refreshRetries = 1;
         }
@@ -225,10 +340,19 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
   }
   launcher.addEventListener('pointerdown', startDrag); get('drag-handle').addEventListener('pointerdown', startDrag);
-  window.addEventListener('resize', () => { place(); highlight(); });
-  window.addEventListener('scroll', () => {
-    if (!expanded || host.hidden || navigating || scrollFrame) return;
-    scrollFrame = requestAnimationFrame(() => { scrollFrame = 0; highlight(); });
+  window.addEventListener('scrollend', event => {
+    if (expanded && !host.hidden && !navigating && lastUrl === location.href && !event.composedPath().includes(host)) {
+      settlingUntil=0; highlight();
+      rememberNearby();
+    }
+  }, true);
+  window.addEventListener('resize', () => { lastFingerprint=undefined;viewport=undefined;place();highlight(); });
+  window.addEventListener('scroll', event => {
+    if (!expanded || host.hidden || navigating || scrollFrame || event.composedPath().includes(host)) return;
+    // A short chat can acquire its own scrollbar as an answer grows.
+    if(event.target instanceof HTMLElement && event.target!==viewport &&
+      entries.some(e=>e.target && event.target instanceof HTMLElement && event.target.contains(e.target)))viewport=undefined;
+    scheduleHighlight();
   }, { capture: true, passive: true });
   window.addEventListener('popstate', update); window.addEventListener('hashchange', update);
   const manualScroll = (event: Event) => {
@@ -243,19 +367,61 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     else if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) manualScroll(event);
   }, true);
   let updateTimer: ReturnType<typeof setTimeout> | undefined;
-  new MutationObserver(records => {
-    if (!records.some(record => record.target !== host && !host.contains(record.target))) return;
-    if (records.some(record => {
+  let lastFingerprint:string|undefined;
+  function pageFingerprint(){
+    const pending=observer.takeRecords();
+    if(pending.length)onChanges(pending);
+    return lastFingerprint??=outlinePageFingerprint(document);
+  }
+  function onChanges(records:MutationRecord[]){
+    lastFingerprint=undefined;
+    if(observedMain && !observedMain.isConnected || !observedMain && location.hostname!=='chat.deepseek.com' && document.querySelector('main,[role="main"]'))bindObserver();
+    // Track route transitions even when the launcher is collapsed.
+    if ((!expanded || host.hidden) && location.href === lastUrl && !waitingForContent) return;
+    if(!records.some(record=>{
+      if(record.target===host||host.contains(record.target))return false;
+      const el=record.target instanceof Element?record.target:record.target.parentElement;
+      if(el?.closest('aside,nav,textarea,[contenteditable="true"]'))return false;
+      if (record.type !== 'attributes' && el?.closest('[data-message-author-role="assistant"],[data-turn="assistant"]') &&
+          ![...record.addedNodes,...record.removedNodes].some(n=>n instanceof Element && (n.matches('[data-message-id],[data-turn]') || n.querySelector('[data-message-id],[data-turn]')))) {
+        cacheFingerprint=''; readFingerprint='';
+        return false;
+      }
+      if (record.type === 'attributes' && ['class','style'].includes(record.attributeName || '')) {
+        if (navigating || !el?.closest('main, [role="main"]') || el.closest('[data-message-author-role="assistant"], [data-turn="assistant"]')) return false;
+      }
+      return true;
+    }))return;
+    if (location.hostname==='chat.deepseek.com'||records.some(record => {
       if (record.type === 'attributes' && !['data-message-author-role', 'data-message-role', 'data-message-id', 'data-testid', 'data-turn'].includes(record.attributeName || '')) return false;
       const element = record.target instanceof Element ? record.target : record.target.parentElement;
       const user = '[data-message-author-role="user"], [data-message-role="user"], [data-testid="user-message"], .user-message-bubble-color, [data-turn="user"]';
       const questionChanged = (node: Node): boolean => node instanceof Element && Boolean(node.matches(user) || node.querySelector(user) || [...node.querySelectorAll('h2.sr-only, h3.sr-only, h4.sr-only, h5.sr-only, h6.sr-only')].some(heading => /^(you said|you|你说|您说|用户)\s*[:：]?$/i.test(heading.textContent?.trim() || '')));
       return Boolean(element?.closest('main, [role="main"]') && (element.closest(user) || [...record.addedNodes, ...record.removedNodes].some(questionChanged))) || [...record.addedNodes].some(node => node instanceof Element && Boolean(node.matches('main, [role="main"]') || node.querySelector('main, [role="main"]')));
     })) { contentUrl = location.href; contentVersion++; }
-    dirty = true; clearTimeout(updateTimer); updateTimer = setTimeout(update, 120);
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true,
+    dirty = true;
+    if(navigating || document.visibilityState==='hidden')return;
+    clearTimeout(updateTimer); updateTimer = setTimeout(update, 120);
+  }
+  const observer=new MutationObserver(onChanges);
+  let observedMain:Element|null=null;
+  function bindObserver(){
+    observer.disconnect();
+    observedMain=location.hostname==='chat.deepseek.com'?null:document.querySelector('main,[role="main"]');
+    // Monitor replacements on the path up to the document without watching
+    // every attribute and text change in the sidebar.
+    for(let parent=observedMain?.parentElement;parent;parent=parent.parentElement)
+      observer.observe(parent,{childList:true});
+    if(observedMain && document.head)observer.observe(document.head,{childList:true,subtree:true,characterData:true});
+    observer.observe(observedMain || document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true,
     attributeFilter: ['hidden', 'aria-hidden', 'style', 'class', 'alt', 'data-turn', 'data-message-author-role', 'data-message-role', 'data-message-id', 'data-testid'] });
-  setInterval(update, 1000);
+  }
+  bindObserver();
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden') {clearTimeout(updateTimer);stopNavigation(true);}
+    else {dirty=true;update();}
+  });
+  setInterval(()=>{if(document.visibilityState!=='hidden' && (lastUrl!==location.href || !host.isConnected || (expanded && (waitingForContent || (refreshAt && Date.now()>=refreshAt))))) update();}, 1000);
   function preference(value: unknown): void { host.hidden = value === false; if (host.hidden) show(false); place(); }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.floatingEnabled) preference(changes.floatingEnabled.newValue);
@@ -276,13 +442,14 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     saved = data; cacheFingerprint = readFingerprint; selection?.sync(data); dirty = true; update();
   }, place, {
     started(purpose, source) {
-      stopNavigation();
+      // A background refresh shouldn't erase a failed jump or the clicked row.
+      if(purpose==='download' || navigating || !usingSavedOutline)stopNavigation();
       // A joined task has no known starting DOM; only our own new read can certify its fingerprint.
-      readFingerprint = source === 'new' ? outlinePageFingerprint(document) : source === 'cached' ? cacheFingerprint : '';
+      readFingerprint = source === 'new' ? pageFingerprint() : source === 'cached' ? cacheFingerprint : '';
       readWasRefresh = purpose === 'outline' && usingSavedOutline && Boolean(saved);
       beforeReadQuestions = questionVersion(saved);
       if (purpose === 'outline' || waitingForContent) usingSavedOutline = true;
-      if (usingSavedOutline) { outlineFingerprint = outlinePageFingerprint(document); refreshAt = 0; }
+      if (usingSavedOutline) { outlineFingerprint = source === 'new' ? readFingerprint : pageFingerprint(); refreshAt = 0; }
     },
     failed(error) {
       // A response starting during a read invalidates it; resume after generation, not on every token.
@@ -290,7 +457,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
         refreshAt = Date.now() + 800; refreshRetries = 1;
       } else { refreshAt = 0; refreshRetries = 0; }
     },
-    reuse: () => Boolean(saved && saved.url === location.href && cacheFingerprint === outlinePageFingerprint(document)),
+    reuse: () => Boolean(saved && saved.url === location.href && cacheFingerprint === pageFingerprint()),
     prepareExport: () => { stopNavigation(); return selection?.prepareExport() ?? (data => data); },
     stateChanged: () => selection?.lock(),
   });

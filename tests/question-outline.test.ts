@@ -221,3 +221,28 @@ it('tracks attachment-only chat changes while ignoring hidden branches and compo
   document.querySelector('img')!.alt = '新附件.png';
   expect(outlinePageFingerprint(document)).not.toBe(before);
 });
+
+it('maps a partially mounted long conversation without reading marked assistant replies', () => {
+  const readAnswer = vi.fn(() => 'long reply');
+  const messages = Array.from({length: 200}, (_, i) => [
+    {id: 'u'+i, role: 'user' as const, stable: true, html: '', markdown: 'prompt '+i},
+    {id: 'a'+i, role: 'assistant' as const, stable: true, html: '', get markdown() { return readAnswer(); }}
+  ]).flat();
+  document.body.innerHTML = '<main>'+Array.from({length: 60}, (_, i) =>
+    `<article><div data-message-author-role="user" data-message-id="u${140+i}">prompt ${140+i}</div></article>`).join('')+'</main>';
+  const data = {title:'',url:'',exportedAt:'',warnings:[],messages};
+  const outline = savedQuestionOutline(data, document);
+  expect(outline).toHaveLength(200);
+  expect(outline.filter(entry => entry.target)).toHaveLength(60);
+  expect(outline[140].domIdentity).toBe('u140');
+  expect(readAnswer).not.toHaveBeenCalled();
+});
+
+it('locates unique prompts with exported attachment notices, even when the live card precedes the text', () => {
+  document.body.innerHTML = '<main><article data-turn="user"><div data-message-author-role="user"><button>report.docx</button><div class="whitespace-pre-wrap">First prompt</div></div></article><p>Latest prompt</p></main>';
+  const messages = ['First prompt', 'Latest prompt'].map((prompt, i) => ({
+    id: 'u'+i, role: 'user' as const, stable: true, html: '', markdown: prompt+'\n\n> 附件：report.docx（文件未嵌入）'
+  }));
+  const entries = savedQuestionOutline({title:'',url:'',exportedAt:'',warnings:[],messages}, document);
+  expect(entries.map(e => e.target?.tagName)).toEqual(['ARTICLE','P']);
+});

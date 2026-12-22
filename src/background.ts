@@ -3,7 +3,7 @@ const imageRequests = new Map<string,AbortController>();
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
   if (!['DOWNLOAD', 'DOWNLOAD_STATUS', 'FETCH_IMAGE', 'CANCEL_IMAGE', 'CK_CROP'].includes(request?.type)) return false;
   let fromPage = false;
-  try { const url = new URL(sender.url || ''); fromPage = sender.tab?.id !== undefined && sender.frameId === 0 && url.origin === 'https://chatgpt.com'; } catch { /* Reject invalid origins. */ }
+  try { const url = new URL(sender.url || ''); fromPage = sender.tab?.id !== undefined && sender.frameId === 0 && (url.origin === 'https://chatgpt.com' || (url.origin==='https://chat.deepseek.com' && ['DOWNLOAD','DOWNLOAD_STATUS'].includes(request.type))); } catch { /* Reject invalid origins. */ }
   if (sender.id !== chrome.runtime.id || (sender.url !== chrome.runtime.getURL('popup.html') && !fromPage)) {
     respond({ ok: false, error: '无效的下载来源。' }); return false;
   }

@@ -7,7 +7,7 @@ let nextId = 0;
 export function assertChatGPT(url: string): void {
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'chatgpt.com') {
-    throw new Error('请先打开 https://chatgpt.com 中的 ChatGPT 对话。');
+    throw new Error('请打开 ChatGPT 或 DeepSeek 的页面再进行导出');
   }
 }
 

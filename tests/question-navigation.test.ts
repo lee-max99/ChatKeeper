@@ -84,3 +84,39 @@ it('continues from the browser-adjusted position when historical content shifts 
   expect(f.main.scrollTop).toBeLessThan(anchored);expect(anchored - f.main.scrollTop).toBeLessThan(100);
   current = false;await vi.advanceTimersByTimeAsync(500);expect(await result).toBe('cancelled');
 });
+
+it.each([0, 1, 2, 10, 97, 98, 99])('seeks towards distant prompt %i then verifies its identity', async index => {
+  const f = fixture();
+  Object.defineProperty(f.main, 'scrollHeight', {value: 50500});
+  const reverse = index > 50;
+  f.main.scrollTop = reverse ? 0 : 49000;
+  const entries = Array.from({length: 100}, (_, i) =>
+    i === index ? f.old : i === (reverse ? 0 : 99) ? f.recent : {...f.old, identity: String(i)});
+  const result = navigateQuestion(f.old, () => entries, () => true, () => {});
+  expect(f.scroll.mock.calls[0][0].top).toBe(index < 3 ? 0 : reverse ? 50000 : 50000 * index / 99);
+  expect(f.jump).not.toHaveBeenCalled();
+  f.load();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(await result).toBe('found');
+  expect(f.jump).toHaveBeenCalledOnce();
+});
+
+it('waits for slow history beyond the previous boundary timeout', async () => {
+  const f = fixture();
+  f.main.scrollTop = 0;
+  const result = navigateQuestion(f.old, () => f.entries, () => true, () => {});
+  setTimeout(f.load, 4200);
+  await vi.advanceTimersByTimeAsync(4700);
+  expect(await result).toBe('found');
+});
+
+it.each([0, 27])('loads endpoint %i without a single existing anchor', async index => {
+  const f = fixture();
+  const entries = Array.from({length:28}, (_, i) => i === index ? f.old : {...f.old, identity:String(i)});
+  const result = navigateQuestion(f.old, () => entries, () => true, () => {});
+  expect(f.scroll.mock.calls[0][0].top).toBe(index ? 2500 : 0);
+  expect(f.jump).not.toHaveBeenCalled();
+  f.load();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(await result).toBe('found');
+});

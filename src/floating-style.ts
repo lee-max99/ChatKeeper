@@ -13,6 +13,7 @@ export const floatingStyle = `
 .summary{padding:0 13px 8px;flex:none}.search-row{position:relative}.search-row svg{position:absolute;left:11px;top:10px;width:15px;height:15px;color:var(--muted);pointer-events:none}
 #question-search{width:100%;height:35px;padding:0 10px 0 33px;border:0;border-radius:13px;background:var(--hover)}#question-search::placeholder{color:var(--muted)}
 .outline{min-height:0;max-height:360px;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 9px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+#questions.long-list li{content-visibility:auto;contain-intrinsic-block-size:auto 32px}
 #questions{margin:0;padding:0;list-style:none}#questions li{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;border-radius:13px}
 .question-button{display:flex;align-items:center;gap:9px;padding:0 10px;height:32px;min-width:0;border-radius:13px;text-align:left}
 #launcher:hover,#drag-handle button:hover,#questions button:hover{background:var(--hover)}
@@ -27,7 +28,11 @@ export const floatingStyle = `
 #selection-tools{display:flex;flex-wrap:wrap;align-items:center;gap:5px;justify-content:space-between;margin-top:9px;color:var(--muted);font-size:12px}#selection-tools>div{display:flex;gap:12px}
 #selection-range{width:100%}#selection-range summary{cursor:pointer;width:max-content}.range-row{display:flex;align-items:center;gap:7px;margin-top:6px}.range-row input{width:70px;min-width:0;padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--solid)}
 .selecting #questions li{grid-template-columns:24px minmax(0,1fr) 28px}.selecting #questions input{width:14px;height:14px;margin:0 0 0 9px;accent-color:var(--accent)}.selecting #questions .question-button{background:none;color:inherit}.selecting:not(:has(#selection-range[open])) .number{display:none}
-.question-jump{padding:5px;color:var(--muted);border-radius:9px}.question-status{grid-column:1/-1;padding:0 10px 6px 34px;font-size:11px;color:var(--muted)}
+.question-jump{padding:5px;color:var(--muted);border-radius:9px}.question-status{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+#questions .question-button[data-unmounted]:not(:hover,:focus-visible,[aria-current],[aria-busy=true]){color:var(--muted)}
+#questions .question-button[aria-current=location]{background:var(--sel);color:var(--ink);font-weight:650}
+#questions .question-button[aria-busy=true]{color:var(--accent)}
+.question-button[data-retry]::after{content:"↻";color:var(--muted);font-size:16px}
 .nav-spinner{display:none;flex:0 0 11px;height:11px;border:1.5px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:nav-spin .8s linear infinite}button[aria-busy=true] .nav-spinner{display:block}@keyframes nav-spin{to{transform:rotate(360deg)}}#download::before{content:"";display:inline-block;vertical-align:-3px;margin-right:6px;width:15px;height:15px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'/%3E%3C/svg%3E") center/contain no-repeat}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 `;

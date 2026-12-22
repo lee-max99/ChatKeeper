@@ -1,5 +1,5 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
-const names = ['dompurify', 'turndown', 'katex', 'commander', 'markdown-it', 'argparse', 'entities', 'linkify-it', 'mdurl', 'punycode.js', 'uc.micro'];
+const names = ['fflate', 'dompurify', 'turndown', 'katex', 'commander', 'markdown-it', 'argparse', 'entities', 'linkify-it', 'mdurl', 'punycode.js', 'uc.micro'];
 const sections = ['ChatKeeper third-party notices'];
 for (const name of names) {
   const root = new URL(`../node_modules/${name}/`, import.meta.url);

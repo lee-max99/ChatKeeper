@@ -1,6 +1,6 @@
 import { expect, it, vi, afterEach } from 'vitest';
 import { normalizeConversation } from '../src/conversation-api';
-import { renderHtml, renderMarkdown } from '../src/exporters';
+import { renderHtml, renderHtmlAsync, renderMarkdown } from '../src/exporters';
 import { embedImages } from '../src/image-assets';
 import { messageImages } from '../src/image-assets';
 import { imageResponseData, fetchExportImages } from '../src/image-fetch';
@@ -47,4 +47,37 @@ it('keeps cancellation connected until the entire image response body has been r
   const pending = fetchExportImages(value,() => true,() => {},controller.signal);
   await vi.waitFor(() => expect(active).toBeDefined()); controller.abort();
   await expect(pending).rejects.toThrow(/取消/); expect(active!.aborted).toBe(true);
+});
+
+it('limits image reads to three, preserves source order and stores large data once',async()=>{
+  const data=sample();
+  const images=Array.from({length:8},(_,i)=>({alt:String(i),fileId:'file-'+i}));
+  data.messages[0].images=images;
+  const payload=png.slice(0,-2)+'A'.repeat(1500)+'==';
+  let active=0,peak=0;
+  const loaded=await embedImages(data,async image=>{
+    active++; peak=Math.max(peak,active);
+    await new Promise(resolve=>setTimeout(resolve,image.alt==='0'?10:1));
+    active--;
+    return image.alt==='0'?payload:png;
+  });
+  expect(peak).toBe(3);
+  expect(loaded.messages[0].images?.map(i=>i.alt)).toEqual(images.map(i=>i.alt));
+  const html=await renderHtmlAsync(loaded);
+  expect(html.split(payload)).toHaveLength(2);
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  const ref=doc.querySelector<HTMLAnchorElement>('a[download][data-image]')!;
+  expect(doc.getElementById(ref.dataset.image!)?.getAttribute('src')).toBe(payload);
+  const controller=new AbortController();
+  controller.abort();
+  await expect(renderHtmlAsync(loaded,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+});
+
+it('defers answer conversion for the outline while preserving serialized export fields',()=>{
+  const raw={current_node:'m',mapping:{m:{parent:null,message:{id:'m',author:{role:'assistant'},content:{parts:['<Box>内容</Box>']}}}}};
+  const url='https://chatgpt.com/c/test';
+  const deferred=normalizeConversation(raw,url,[],{deferAnswers:true});
+  expect(Object.getOwnPropertyDescriptor(deferred.messages[0],'markdown')?.get).toBeDefined();
+  const eager=normalizeConversation(raw,url);
+  expect(JSON.parse(JSON.stringify({...deferred,exportedAt:''}))).toEqual(JSON.parse(JSON.stringify({...eager,exportedAt:''})));
 });

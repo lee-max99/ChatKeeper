@@ -63,18 +63,29 @@ export function captureRenderedUi(data:Conversation,doc:Document,frames?:WeakMap
  };
  const mounted=[...doc.querySelectorAll('[data-message-author-role="assistant"]')];
  const dilPanels = [...doc.querySelectorAll(dilPanelSelector)];
+ const aliases=new Map<string,string[]>();
+ for(const group of data.sourceMessageIds || []) for(const id of group)aliases.set(id,group);
+ function indexNodes(nodes:Element[],attr:string){
+  const index=new Map<string,Element[]>();
+  for(const node of nodes){
+   const id=node.getAttribute(attr);if(!id)continue;
+   const group=index.get(id) || [];group.push(node);index.set(id,group);
+  }
+  return index;
+ }
+ const answers=indexNodes(mounted,'data-message-id'),panels=indexNodes(dilPanels,'data-dil-message-id');
  let remaining=maxSnapshotSize;
  return {...data,messages:data.messages.map(message=>{
   const source=message.uiSource || '';
   const dynamic=source.includes('{@body');
   if(message.role!=='assistant')return message;
-  const ids=new Set([message.id,...(data.sourceMessageIds||[]).filter(group=>group.includes(message.id)).flat()]);
+  const ids=new Set([message.id,...(aliases.get(message.id)||[])]);
   const richSource = dynamic || /<(?:chart|svg)\b/i.test(source) || /<(?:box|row|column|grid|card|icon|citation[\w-]*|reference[\w-]*|source(?:card|chip|link)|image(?:card|group|gallery|thumbnail)|thumbnail)\b/i.test(source);
   const candidates = new Set<Element>();
-  if (richSource) for (const node of mounted) {
+  if (richSource) for(const id of ids) for (const node of answers.get(id)||[]) {
    if (ids.has(node.getAttribute('data-message-id') || '') && visible(node)) candidates.add(node);
   }
-  for (const panel of dilPanels) {
+  for(const id of ids) for (const panel of panels.get(id)||[]) {
    if (!ids.has(panel.getAttribute('data-dil-message-id') || '') || !visible(panel)) continue;
    if ([...candidates].some(root => root.contains(panel))) continue;
    const host = panel.closest('[data-dil-source-message-id]');
@@ -269,6 +280,7 @@ function needsRenderedContent(message: Conversation['messages'][number]): boolea
 // ChatGPT mounts its rich renderer only for nearby turns. Read those already
 // on screen first, then visit history only when the static parsing lost content.
 export async function captureExportUi(data: Conversation, doc: Document, current: () => boolean, progress: (text: string) => void = () => {}, visuals=true): Promise<Conversation> {
+ if(!data.messages.some(m=>m.role==='assistant' && m.uiSource) && !doc.querySelector(dilPanelSelector))return data;
  const startUrl=doc.URL;
  let interrupted=false;
  const deadline=Date.now()+35_000;
@@ -319,6 +331,40 @@ export async function captureExportUi(data: Conversation, doc: Document, current
   if(!result.messages.some(incomplete)||container.scrollHeight<=container.clientHeight)return result;
   let remaining=maxSnapshotSize-result.messages.reduce((sum,m)=>sum+snapshotSize(m),0);
   progress('正在补载图表与卡片…');
+  // Try exact turn anchors first. Only sweep when a virtualized turn has no
+  // stable marker or its renderer still hasn't mounted after a direct seek.
+  const wanted=new Map<string,string>();
+  for(const id of pendingIds)wanted.set(id,id);
+  for(const group of data.sourceMessageIds || []){
+   const id=group.find(key=>pendingIds.has(key));
+   if(id)for(const alias of group)wanted.set(alias,id);
+  }
+  const merge=async(pending:Conversation['messages'])=>{
+    const captured=await batch({...result,messages:pending});
+    const updates=new Map<string,Conversation['messages'][number]>();
+    for(const message of captured.messages){
+      const size=snapshotSize(message);
+      if(size && size<=remaining){updates.set(message.id,message);remaining-=size;}
+    }
+    if(updates.size)result={...result,messages:result.messages.map(message=>updates.get(message.id) || message)};
+  };
+  const attempted=new Set<string>();
+  for(const node of doc.querySelectorAll<HTMLElement>('[data-turn-key],[data-message-id],[data-dil-source-message-id]')){
+    if(!active() || !remaining || !container.isConnected)return result;
+    const id=wanted.get(node.dataset.turnKey || '') || wanted.get(node.dataset.messageId || '') || wanted.get(node.dataset.dilSourceMessageId || '');
+    if(!id || attempted.has(id) || !node.isConnected || !container.contains(node))continue;
+    const target=result.messages.find(m=>m.id===id && incomplete(m));
+    if(!target)continue;
+    const rect=node.getBoundingClientRect();
+    const offset=rect.top-(container===doc.scrollingElement?0:container.getBoundingClientRect().top);
+    if(!rect.height || (offset>=0 && offset<container.clientHeight))continue;
+    attempted.add(id);
+    container.scrollTo({top:Math.max(0,container.scrollTop+offset-80),behavior:'instant'});
+    await new Promise(resolve=>setTimeout(resolve,280));
+    if(!active())return result;
+    await merge([target]);
+    if(!result.messages.some(incomplete))return result;
+  }
   for (const direction of [-1, 1]) {
    let boundarySince = 0;
    let jumpToBoundary = false;
@@ -341,13 +387,7 @@ export async function captureExportUi(data: Conversation, doc: Document, current
     // ChatGPT can reanchor the viewport several screens away after mounting a
     // turn. Resume from the boundary instead of repeating the same loop.
     jumpToBoundary = (container.scrollTop - next) * direction < -stride / 2;
-    const captured = await batch({...result,messages:pending});
-    const updates = new Map<string, Conversation['messages'][number]>();
-    for (const message of captured.messages) {
-     const size = snapshotSize(message);
-     if (size && size <= remaining) { updates.set(message.id,message); remaining -= size; }
-    }
-    result = {...result,messages:result.messages.map(message => updates.get(message.id) || message)};
+    await merge(pending);
    }
   }
  } finally {

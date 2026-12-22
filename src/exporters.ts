@@ -1,3 +1,4 @@
+import {renderDiagrams} from './mermaid-chart';
 import DOMPurify from 'dompurify';
 import TurndownService from 'turndown';
 import type { Conversation } from './types';
@@ -23,7 +24,10 @@ const routineNotices = new Set([
 const exportNotices = (conversation:Conversation) => conversation.warnings.filter(warning => !routineNotices.has(warning));
 
 // Parse in an inert document; sanitize again after all transformations.
-function prepare(html: string, base: string, mode: 'md' | 'html'): string {
+function prepare(html:string,base:string,mode:'md'|'html'){
+  return prepareDocument(html,base,mode).body.innerHTML;
+}
+function prepareDocument(html: string, base: string, mode: 'md' | 'html'): Document {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   if (mode === 'html') {
     for(const node of doc.querySelectorAll('[data-w-component]')){
@@ -95,18 +99,19 @@ function prepare(html: string, base: string, mode: 'md' | 'html'): string {
       if (/href$/i.test(attr.name) && !/^#ck-svg-[\w-]+$/.test(attr.value) || /url\(/i.test(attr.value) && !/^url\(#ck-svg-[\w-]+\)$/.test(attr.value)) node.removeAttribute(attr.name);
     }
   });
-  const sanitized = DOMPurify.sanitize(doc.body.innerHTML, {
+  DOMPurify.sanitize(doc.body, {
+    IN_PLACE:true,
     USE_PROFILES: { html: true, mathMl: true, svg: true },
     ADD_TAGS: ['use'],
     FORBID_TAGS: ['form', 'input', 'button', 'textarea', 'select', 'style', 'link', 'meta', 'base', 'img', 'video', 'audio', 'source', 'image', 'foreignObject', 'animate', 'animateMotion', 'animateTransform', 'set'],
     FORBID_ATTR: ['style', 'id', 'name', 'src', 'srcset', 'background', 'autofocus', 'contenteditable'],
   });
-  const result = new DOMParser().parseFromString(sanitized,'text/html');
+  const result=doc;
   result.querySelectorAll('svg [data-ck-svg-id]').forEach(node => {
     const id = node.getAttribute('data-ck-svg-id') || ''; if (/^ck-svg-[\w-]+$/.test(id)) node.id = id;
     node.removeAttribute('data-ck-svg-id');
   });
-  return result.body.innerHTML;
+  return result;
 }
 
 function markdownService(): TurndownService {
@@ -157,19 +162,39 @@ export function renderMarkdown(conversation: Conversation): string {
   const source = safeUrl(conversation.url, 'https://chatgpt.com');
   return [`# ${text(conversation.title)}`, `来源：${source ? `<${source}>` : '未知'}`, `导出时间：${text(conversation.exportedAt)}`,
     ...exportNotices(conversation).map(warning => `> ${text(warning)}`),
-    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : 'ChatGPT'}\n\n${message.renderedUi ? service.turndown(prepare(message.renderedUi.html,conversation.url,'md')) : message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
+    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : (source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}\n\n${message.renderedUi ? service.turndown(prepare(message.renderedUi.html,conversation.url,'md')) : message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
   ].join('\n\n') + '\n';
 }
 
 export function renderHtml(conversation: Conversation): string {
+  const iterator=htmlParts(conversation);
+  for(;;){const step=iterator.next(); if(step.done)return step.value;}
+}
+
+export async function renderHtmlAsync(conversation:Conversation,signal?:AbortSignal):Promise<string>{
+  const iterator=htmlParts(conversation);
+  let start=performance.now();
+  for(;;){
+    signal?.throwIfAborted();
+    const step=iterator.next();
+    if(step.done)return step.value;
+    if(performance.now()-start>=16){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      start=performance.now();
+    }
+  }
+}
+
+function* htmlParts(conversation:Conversation):Generator<void,string> {
   validate(conversation);
   const source = safeUrl(conversation.url, 'https://chatgpt.com');
   const nonce = [...crypto.getRandomValues(new Uint8Array(18))].map(byte => byte.toString(16).padStart(2, '0')).join('');
   const outline: string[] = [];
   const capturedStyles:string[]=[];
   let question = 0;
-  const messages = conversation.messages.map((message, index) => {
-    const doc = new DOMParser().parseFromString(prepare(message.renderedUi?.html || (message.uiSource ? uiSourceToHtml(message.uiSource) : message.markdown !== undefined ? markdownToHtml(message.markdown) : message.html), conversation.url, 'html'), 'text/html');
+  const messages:string[]=[];
+  for(const [index,message] of conversation.messages.entries()){
+    const doc = prepareDocument(message.renderedUi?.html || (message.uiSource ? uiSourceToHtml(message.uiSource) : message.markdown !== undefined ? markdownToHtml(message.markdown) : message.html), conversation.url, 'html');
     const anchor = `message-${index + 1}`;
     doc.querySelectorAll('[data-ck-ui-bg],[data-ck-ui-ink]').forEach((node, i) => {
       const bg = uiPaint(node.getAttribute('data-ck-ui-bg') || '');
@@ -180,13 +205,20 @@ export function renderHtml(conversation: Conversation): string {
       node.classList.add(name);
       capturedStyles.push(`#${anchor} .${name}{${bg ? `background-color:${bg};` : ''}${ink ? `color:${ink};` : ''}}`);
     });
+    if(message.role==='assistant')renderDiagrams(doc);
     if(message.renderedUi)for(const [key,value] of Object.entries(message.renderedUi.styles)){if(/^ck-(?:capture|track)-\d+$/.test(key))capturedStyles.push(`#${anchor} .${key}{${safeSnapshotStyle(value)}}`);}
     for (const [imageIndex, image] of (message.images || []).entries()) {
       if (!validImageData(image.dataUrl)) continue;
       const figure = doc.createElement('figure'); figure.className = 'saved-image';
       const img = doc.createElement('img'); img.src = image.dataUrl; img.alt = image.alt;
       const caption = doc.createElement('figcaption'); caption.append(image.alt + ' · ');
-      const save = doc.createElement('a'); save.href = image.dataUrl; save.textContent = '保存图片';
+      const save = doc.createElement('a'); if(image.dataUrl.length<1024) save.href=image.dataUrl;
+      else {
+        img.id='saved-img-'+index+'-'+imageIndex;
+        save.href='#'+img.id;
+        save.dataset.image=img.id;
+      }
+      save.textContent = '保存图片';
       const extension = image.dataUrl.match(/^data:image\/([^;]+)/)![1].replace('jpeg','jpg');
       save.download = `图片-${index + 1}-${imageIndex + 1}.${extension}`;
       caption.append(save); figure.append(img, caption);
@@ -196,7 +228,7 @@ export function renderHtml(conversation: Conversation): string {
         const candidates = available.filter(node => !node.getAttribute('data-ck-image-url') && image.alt && node.getAttribute('data-ck-image-alt') === image.alt);
         if (candidates.length === 1) slots = candidates;
       }
-      // Each saved image has budget for one display and one download URL.
+      // Large download links reuse the displayed image at click time.
       // Repeated references retain their safe placeholders instead of copying
       // megabytes of base64 beyond the image preparation budget.
       const slot = slots[0];
@@ -233,8 +265,9 @@ export function renderHtml(conversation: Conversation): string {
       heading.id = `${anchor}-heading-${headingIndex + 1}`;
       if (message.role === 'assistant') outline.push(`<li class="subheading" data-question="${question}" hidden><a href="#${heading.id}">${escapeHtml((heading.textContent || '').slice(0, 100))}</a></li>`);
     });
-    return `<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : 'ChatGPT'}</div><div class="body${message.renderedUi ? ' ck-rendered-ui ck-capture-0' : ''}">${doc.body.innerHTML}</div></article>`;
-  });
+    messages.push(`<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : (source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}</div><div class="body${message.renderedUi ? ' ck-rendered-ui ck-capture-0' : ''}">${doc.body.innerHTML}</div></article>`);
+    yield;
+  }
   const date = new Date(conversation.exportedAt);
   const exportedAt = Number.isNaN(date.getTime()) ? conversation.exportedAt : date.toLocaleString('zh-CN', { hour12: false });
   return `<!doctype html>
