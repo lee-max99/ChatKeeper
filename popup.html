@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatKeeper</title></head>
+<body>
+  <main>
+    <header class="header">
+      <span id="count" hidden></span><span id="source" hidden></span>
+      <input id="title" aria-label="导出标题" maxlength="200" placeholder="正在读取…" disabled>
+      <button id="refresh" class="icon-button" type="button" title="刷新" aria-label="刷新对话信息"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4v6h-6M20 10a8 8 0 1 0 0 5"/></svg></button>
+    </header>
+    <fieldset aria-label="导出格式"><div class="format-grid">
+      <label class="format-option"><input type="radio" name="format" value="md" checked><span>Markdown</span></label>
+      <label class="format-option"><input type="radio" name="format" value="html"><span>HTML</span></label>
+    </div></fieldset>
+    <div class="actions"><button id="export" class="primary" type="button" disabled>导出本页</button>
+      <button id="batch" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="7" y="3" width="14" height="14" rx="3"/><path d="M3 8v10a3 3 0 0 0 3 3h10M11 8h6m-6 4h4"/></svg>批量导出</button>
+    </div>
+    <div class="status-row"><span id="status" role="status" aria-live="polite">正在读取…</span><button id="cancel" class="text-button" type="button" hidden>取消</button></div>
+    <div id="progress" class="progress" hidden><span></span></div>
+
+    <label class="preference"><span>页面目录</span><input id="floating-enabled" type="checkbox" role="switch" checked><span class="switch" aria-hidden="true"></span></label>
+  </main>
+  <script type="module" src="/src/popup.ts"></script>
+</body></html>

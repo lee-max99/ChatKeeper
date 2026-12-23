@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>批量导出 · ChatKeeper</title></head>
+<body>
+<main><div class="top"><h1>批量导出</h1><small id="sync"></small><div class="spacer"></div><button id="refresh" title="刷新列表" aria-label="刷新列表"><svg viewBox="0 0 24 24"><path d="M20 4v6h-6M20 10a8 8 0 1 0 0 5"/></svg></button><button id="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+<div class="board"><aside><nav id="groups"></nav></aside>
+<section><div class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="query" placeholder="搜索对话" aria-label="搜索对话"></div>
+<label class="row head"><input id="all" type="checkbox"><span id="scope">全选</span><small>最近更新</small></label>
+<div id="rows"></div></section></div>
+<div id="activity" hidden>
+ <div class="phase"><i aria-hidden="true"></i><strong id="phase" role="status"></strong><span id="counter"></span><b id="percent"></b></div>
+ <div id="track" role="progressbar" aria-labelledby="phase"><div></div></div>
+ <div class="detail"><span id="current"></span><button id="stop" hidden>取消</button></div>
+</div>
+<div id="feedback" role="status"></div>
+<footer><button id="selected">已选 0</button><button id="clear">清空</button><div class="spacer"></div>
+<select id="mode" title="标准导出 · 直接读取记录和图片&#10;增强导出 · 在后台标签页打开对话，补充图表和卡片" aria-label="导出方式"><option value="fast">标准导出</option><option value="live">增强导出</option></select>
+<select id="format" aria-label="格式"><option value="html">HTML</option><option value="md">Markdown</option></select>
+<button id="run" disabled>导出 ZIP</button></footer></main>
+<script type="module" src="/src/batch.ts"></script></body></html>

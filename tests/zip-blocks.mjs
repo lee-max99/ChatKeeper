@@ -1,0 +1,16 @@
+import {readFileSync,readdirSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {randomBytes} from 'node:crypto';
+import {unzipSync,strFromU8} from 'fflate';
+import assert from 'node:assert/strict';
+const worker=readdirSync('dist/assets').find(name=>/^zip-worker-.*js$/.test(name));
+let output;
+const self={postMessage:data=>{output=data}};
+runInNewContext(readFileSync('dist/assets/'+worker,'utf8'),{self,Blob,TextEncoder,TextDecoder});
+const text='a'.repeat(262143)+'🚀中文'+randomBytes(4700000).toString('base64');
+self.onmessage({data:{name:'测试.html',text}});
+self.onmessage({data:undefined});
+assert.ok(output.size>4194304);
+const files=unzipSync(new Uint8Array(await output.arrayBuffer()));
+assert.ok(strFromU8(files['测试.html'])===text);
+console.log('4 MiB ZIP block rollover and split Unicode boundary passed');
