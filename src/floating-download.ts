@@ -3,6 +3,7 @@ function loadExporters():Promise<typeof import('./exporters')>{
   return typeof CK_PACKAGED!=='undefined' && CK_PACKAGED ? import(chrome.runtime.getURL('offline-export.js')) : import('./exporters');
 }
 import { saveDownload,downloadSummary } from './download-client';
+import { exportCompleted } from './support';
 import { fetchExportImages } from './image-fetch';
 import type { Conversation, ExportJob, PageInfo } from './types';
 import {captureExportUi} from './rendered-ui';
@@ -57,7 +58,7 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
       const active = imagesController;
       const current = () => !active.signal.aborted && token === run && location.href === url;
       const base=exportData ? exportData(job.data) : job.data;
-      const selectedData = location.hostname==="chat.deepseek.com" ? base : await captureExportUi(base, document, current, text => {phase = '补载图表…';setBusy(true);message(text);},selected==='html');
+      const selectedData = location.hostname!=="chatgpt.com" ? base : await captureExportUi(base, document, current, text => {phase = '补载图表…';setBusy(true);message(text);},selected==='html');
       if (!current()) return;
       if (selectedData.messages.some(item => item.images?.length)) {phase = '保存图片…';setBusy(true);}
       const data = await fetchExportImages({ ...selectedData, exportedAt: new Date().toISOString() }, () => token === run && location.href === url, message, imagesController.signal);
@@ -72,7 +73,8 @@ export function mountFloatingDownload(root: ShadowRoot, bridge: (type: string) =
       if (token !== run || location.href !== url) return;
       phase = '等待保存…';setBusy(true);
       const result = await saveDownload({ type: 'DOWNLOAD', format: selected,
-        filename: safeFilename(`${data.title}_${new Date().toLocaleDateString('sv-SE')}`, selected), content }, message, () => token === run && location.href === url);
+        filename: safeFilename(`${data.title}_${new Date().toLocaleDateString('sv-SE')}`, selected), content }, message, () => token === run && location.href === url,
+        () => exportCompleted(root.getElementById('panel')!, () => token === run && location.href === url && !busy));
       if (token !== run || location.href !== url) return;
       setBusy(false); message(downloadSummary(result,data));
     } catch (error) {

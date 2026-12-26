@@ -1,4 +1,5 @@
 import './popup.css';
+import { exportCompleted, showSupport } from './support';
 import type { Conversation } from './types';
 import { assertChatGPT } from './collector';
 
@@ -12,6 +13,7 @@ const refresh = element<HTMLButtonElement>('refresh');
 const cancel = element<HTMLButtonElement>('cancel');
 const status = element('status');
 const floatingEnabled = element<HTMLInputElement>('floating-enabled');
+element('support').onclick = () => showSupport(document.body, true);
 let tabId: number | undefined;
 let info: PageInfo | undefined;
 let busy = false;
@@ -74,7 +76,7 @@ async function download(data: Conversation) {
     phase = '等待保存…';setBusy(true);
     const result = await saveDownload({ type: 'DOWNLOAD', format: selected,
       filename: safeFilename(`${data.title}_${new Date().toLocaleDateString('sv-SE')}`, selected), content,
-    }, setStatus);
+    }, setStatus, undefined, () => exportCompleted(document.body, () => !busy));
     setBusy(false); setStatus(downloadSummary(result,data));
 }
 async function startExport(): Promise<void> {
@@ -83,7 +85,7 @@ async function startExport(): Promise<void> {
   try { await request('CK_PREPARE'); await poll(); } catch (error) { fail(error); }
 }
 function mountBatch(url:string){
-  if(!['https://chatgpt.com','https://chat.deepseek.com'].includes(location.origin))return false;
+  if(!['https://chatgpt.com','https://chat.deepseek.com','https://gemini.google.com'].includes(location.origin))return false;
   if(document.querySelector('ck-batch-modal'))return true;
   const host=document.createElement('ck-batch-modal');
   const root=host.attachShadow({mode:'closed'});
@@ -91,7 +93,7 @@ function mountBatch(url:string){
   const frame=document.createElement('iframe');
   const style=document.createElement('style');
   style.textContent='dialog{border:0;padding:0;border-radius:20px;width:min(740px,96vw);height:min(570px,92dvh);box-shadow:0 18px 80px #091a3438;position:fixed;inset:0;margin:auto}dialog::backdrop{background:#10192c44}iframe{display:block;width:100%;height:100%;border:0}';
-  if(location.hostname==='chat.deepseek.com')dialog.style.width='min(560px,96vw)';
+  if(location.hostname!=='chatgpt.com')dialog.style.width='min(560px,96vw)';
   frame.title='批量导出';
   frame.src=url;
   return new Promise<boolean>(resolve=>{
@@ -119,16 +121,22 @@ async function initialize(): Promise<void> {
   element<HTMLButtonElement>('batch').disabled=true;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !tab.url) throw new Error('请打开 ChatGPT 或 DeepSeek 的页面再进行导出');
+    if (!tab?.id || !tab.url) throw new Error('请打开 ChatGPT、DeepSeek 或 Gemini 的页面再进行导出');
     tabId = tab.id;
+    const gemini=new URL(tab.url).origin==='https://gemini.google.com';
     const deepSeek = new URL(tab.url).origin==='https://chat.deepseek.com';
-    if(!deepSeek)assertChatGPT(tab.url);
+    if(!deepSeek&&!gemini)assertChatGPT(tab.url);
     const batch=element<HTMLButtonElement>('batch');
     batch.disabled=true;
     const project=new URL(tab.url).pathname.match(/\/g\/(g-p-[a-f0-9]+)(?:-|\/|$)/i)?.[1];
     batch.onclick=async()=>{
       batch.disabled=true;
       try {
+        if(gemini){
+          await chrome.scripting.executeScript({target:{tabId:tab.id!},files:['gemini-batch.js']});
+          window.close();
+          return;
+        }
         const key='batch:'+crypto.randomUUID();
         await chrome.storage.session.set({[key]:{tabId,expires:Date.now()+30000}});
         const url=chrome.runtime.getURL('batch.html?tab='+tabId+(deepSeek?'&site=deepseek':'')+(project?'&project='+project:'')+'#'+key);

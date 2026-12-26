@@ -1,3 +1,4 @@
+import {isGemini,readGemini,geminiNodes,stableGemini} from './gemini';
 import {isDeepSeek,readDeepSeek,readCurrentDeepSeek} from './deepseek';
 import {mountBatch} from './batch-source';
 import { readConversation } from './conversation-api';
@@ -30,8 +31,8 @@ if (!state.__chatKeeperReaderV3) {
       return job;
     }
     try {
-      if(isDeepSeek()){
-        const {data,generating}=readDeepSeek(false);
+      if(isDeepSeek()||isGemini()){
+        const {data,generating}=isGemini()?readGemini(false):readDeepSeek(false);
         if(type==='CK_INFO')return {ok:true,data:{title:data.title,url:data.url,visibleIds:[],generating}};
         if(generating)throw Error('请等待回答生成完成。');
         if(type==='CK_CHECK'){
@@ -41,7 +42,7 @@ if (!state.__chatKeeperReaderV3) {
           jobUrl=data.url;
           job={ok:true,state:'running'};
           const active=controller=new AbortController();
-          void readCurrentDeepSeek(active.signal).then(full=>{
+          void (isGemini()?(geminiNodes(document).length?Promise.resolve().then(()=>readGemini(true).data):stableGemini(location.pathname,active.signal)):readCurrentDeepSeek(active.signal)).then(full=>{
             if(controller===active)job={ok:true,state:'done',data:full};
           }).catch(error=>{
             if(controller===active)job={ok:true,state:'error',error:error.message};
@@ -80,6 +81,7 @@ if (!state.__chatKeeperReaderV3) {
       }
       const chosen=new Set(message.ids);
       const selected = {...data, messages:data.messages.filter(item => chosen.has(item.id))};
+      if(isGemini()){respond({ok:true,data:selected});return false}
       imagesController?.abort(); const active = new AbortController(); imagesController = active;
       const current = () => !active.signal.aborted && location.href === url && job.data === data;
       void captureExportUi(selected, document, current, undefined, message.visuals===true).then(snapshot => {

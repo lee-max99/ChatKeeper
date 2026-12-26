@@ -13,4 +13,5 @@ const shared = { bundle: true, target: 'chrome109', minify: true,
 };
 
 await bundle({...shared,entryPoints:['src/content.ts','src/background.ts'],outdir:'dist',format:'iife',define:{CK_PACKAGED:'true'}});
+await bundle({...shared,entryPoints:['src/batch.ts'],outfile:'dist/gemini-batch.js',format:'iife',loader:{'.css':'empty'},define:{CK_INLINE:'true','import.meta.url':'"about:blank"'},banner:{js:"if(location.origin==='https://gemini.google.com'&&!document.querySelector('ck-batch-modal')){"},footer:{js:'}'},logOverride:{'empty-import-meta':'silent'}});
 await bundle({...shared,entryPoints:['src/exporters.ts'],outfile:'dist/offline-export.js',format:'esm'});

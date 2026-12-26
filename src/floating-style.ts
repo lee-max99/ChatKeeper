@@ -5,6 +5,7 @@ export const floatingStyle = `
 #launcher,#panel{border:1px solid var(--border);background:var(--panel);backdrop-filter:blur(22px);box-shadow:var(--shadow)}
 #launcher{width:36px;height:36px;border-radius:13px;color:var(--accent);display:grid;place-items:center;touch-action:none;box-shadow:0 4px 16px #33568422}#launcher svg{width:20px;height:20px}
 #panel{width:290px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);display:flex;flex-direction:column;border-radius:23px;overflow:hidden}
+#panel:has(ck-support){position:relative;min-height:min(308px,calc(100vh - 24px))}
 #drag-handle{padding:13px 11px 9px 17px;display:flex;align-items:center;gap:2px;cursor:grab;touch-action:none;user-select:none}#drag-handle:active{cursor:grabbing}
 #title{margin:0 auto 0 0;font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #minimize,#select-mode{display:flex;align-items:center;justify-content:center;flex:none;width:29px;height:29px;border-radius:10px;color:var(--muted);font-size:0}

@@ -98,6 +98,7 @@ try{
  await batch.press('#feedback button','Enter');
  await batch.waitForSelector('#refresh:enabled',{timeout:15000});
  assert.match(await batch.innerText('#feedback'),/已保存 1 份/);
+ await batch.waitForFunction(async()=> (await chrome.storage.local.get('supportPreferences')).supportPreferences?.successes===3,null,{timeout:2500});
  await batch.click('#close');
  await page.waitForSelector('ck-batch-modal',{state:'detached'});
 }finally{await ctx.close()}

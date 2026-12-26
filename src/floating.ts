@@ -277,7 +277,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
     observedContentVersion = contentVersion;
     // Navigation checks the page independently; defer full directory work until it settles.
     if (!expanded || host.hidden || navigating) return;
-    const nextTitle = document.title.replace(/\s*[-–—|]\s*(?:ChatGPT|DeepSeek)\s*$/i, '').trim() || '当前会话';
+    const nextTitle = document.title.replace(/\s*[-–—|]\s*(?:ChatGPT|DeepSeek|Gemini)\s*$/i, '').trim() || '当前会话';
     if (title.textContent !== nextTitle) { title.textContent = nextTitle; title.title = nextTitle; }
     if (dirty) {
       dirty = false; viewport=undefined;
@@ -375,7 +375,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   }
   function onChanges(records:MutationRecord[]){
     lastFingerprint=undefined;
-    if(observedMain && !observedMain.isConnected || !observedMain && location.hostname!=='chat.deepseek.com' && document.querySelector('main,[role="main"]'))bindObserver();
+    if(observedMain && !observedMain.isConnected || !observedMain && location.hostname==='chatgpt.com' && document.querySelector('main,[role="main"]'))bindObserver();
     // Track route transitions even when the launcher is collapsed.
     if ((!expanded || host.hidden) && location.href === lastUrl && !waitingForContent) return;
     if(!records.some(record=>{
@@ -392,7 +392,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
       }
       return true;
     }))return;
-    if (location.hostname==='chat.deepseek.com'||records.some(record => {
+    if (location.hostname!=='chatgpt.com'||records.some(record => {
       if (record.type === 'attributes' && !['data-message-author-role', 'data-message-role', 'data-message-id', 'data-testid', 'data-turn'].includes(record.attributeName || '')) return false;
       const element = record.target instanceof Element ? record.target : record.target.parentElement;
       const user = '[data-message-author-role="user"], [data-message-role="user"], [data-testid="user-message"], .user-message-bubble-color, [data-turn="user"]';
@@ -407,7 +407,7 @@ export function mountFloating(bridge: (type: string) => unknown): void {
   let observedMain:Element|null=null;
   function bindObserver(){
     observer.disconnect();
-    observedMain=location.hostname==='chat.deepseek.com'?null:document.querySelector('main,[role="main"]');
+    observedMain=location.hostname!=='chatgpt.com'?null:document.querySelector('main,[role="main"]');
     // Monitor replacements on the path up to the document without watching
     // every attribute and text change in the sidebar.
     for(let parent=observedMain?.parentElement;parent;parent=parent.parentElement)

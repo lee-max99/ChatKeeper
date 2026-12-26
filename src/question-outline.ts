@@ -1,3 +1,4 @@
+import {geminiNodes,geminiUser} from './gemini';
 import {deepSeekNodes,deepSeekRole} from './deepseek';
 import { visible } from './collector';
 import { markdownToHtml } from './markdown-renderer';
@@ -44,6 +45,9 @@ function questionText(element: HTMLElement, separator?: ''): string {
 }
 
 export function collectQuestions(doc: Document): QuestionEntry[] {
+  if(doc.location?.origin==='https://gemini.google.com')return geminiNodes(doc).filter(geminiUser).map(element=>({
+    element,target:element.querySelector<HTMLElement>('.query-text,.query-text-line')||element,text:questionText(element.querySelector<HTMLElement>('.query-text')||element)||'附件',identity:''
+  }));
   if(doc.location?.origin==='https://chat.deepseek.com'){
     return deepSeekNodes(doc).filter(n=>deepSeekRole(n)==='user').map(element=>({
       element,target:element,text:questionText(element)||'图片或附件',identity:element.dataset.messageId||''
@@ -78,6 +82,7 @@ type SavedQuestion = { text: string; identity: string; aliases: Set<string>; raw
 const preparedQuestions = new WeakMap<Conversation, { questions: SavedQuestion[]; answerTexts?: string[] }>();
 
 export function outlinePageFingerprint(doc: Document): string {
+  if(doc.location?.origin==='https://gemini.google.com')return JSON.stringify(geminiNodes(doc).map(n=>n.textContent));
   if(doc.location?.origin==='https://chat.deepseek.com')return JSON.stringify(deepSeekNodes(doc).map(n=>[n.dataset.messageId,n.textContent]));
   const parts: string[] = []; const visibility = new WeakMap<Element, boolean>();
   // Share ancestor checks across text nodes; avoid a full style walk for each token.

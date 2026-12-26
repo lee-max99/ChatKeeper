@@ -162,7 +162,7 @@ export function renderMarkdown(conversation: Conversation): string {
   const source = safeUrl(conversation.url, 'https://chatgpt.com');
   return [`# ${text(conversation.title)}`, `来源：${source ? `<${source}>` : '未知'}`, `导出时间：${text(conversation.exportedAt)}`,
     ...exportNotices(conversation).map(warning => `> ${text(warning)}`),
-    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : (source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}\n\n${message.renderedUi ? service.turndown(prepare(message.renderedUi.html,conversation.url,'md')) : message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
+    ...conversation.messages.map(message => `## ${message.role === 'user' ? '用户' : (source?.startsWith('https://gemini.google.com/') ? 'Gemini' : source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}\n\n${message.renderedUi ? service.turndown(prepare(message.renderedUi.html,conversation.url,'md')) : message.markdown ?? service.turndown(prepare(message.html, conversation.url, 'md'))}${(message.images || []).filter(image => validImageData(image.dataUrl)).map(image => `\n\n![${text(image.alt).replace(/\]/g, '\\]')}](${image.dataUrl})`).join('')}`),
   ].join('\n\n') + '\n';
 }
 
@@ -265,7 +265,7 @@ function* htmlParts(conversation:Conversation):Generator<void,string> {
       heading.id = `${anchor}-heading-${headingIndex + 1}`;
       if (message.role === 'assistant') outline.push(`<li class="subheading" data-question="${question}" hidden><a href="#${heading.id}">${escapeHtml((heading.textContent || '').slice(0, 100))}</a></li>`);
     });
-    messages.push(`<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : (source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}</div><div class="body${message.renderedUi ? ' ck-rendered-ui ck-capture-0' : ''}">${doc.body.innerHTML}</div></article>`);
+    messages.push(`<article id="${anchor}" class="message ${message.role}"><div class="role">${message.role === 'user' ? '你' : (source?.startsWith('https://gemini.google.com/') ? 'Gemini' : source?.startsWith('https://chat.deepseek.com/') ? 'DeepSeek' : 'ChatGPT')}</div><div class="body${message.renderedUi ? ' ck-rendered-ui ck-capture-0' : ''}">${doc.body.innerHTML}</div></article>`);
     yield;
   }
   const date = new Date(conversation.exportedAt);

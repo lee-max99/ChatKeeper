@@ -1,25 +1,33 @@
 import './batch.css';
+import { exportCompleted } from './support';
 
 import type {Entry,Project} from './batch-source';
 import type {Conversation} from './types';
 
 
-const params=new URLSearchParams(location.search);
-const deepSeek=params.get('site')==='deepseek';
-const parentOrigin=deepSeek?'https://chat.deepseek.com':'https://chatgpt.com';
-if(deepSeek){
+import {mountInline,localRows} from './batch-inline';
+import {Zip,ZipDeflate,strToU8} from 'fflate';
+declare const CK_INLINE:boolean;
+const inline=typeof CK_INLINE!=='undefined'&&CK_INLINE?mountInline():null;
+const view=inline?.root||document;
+const params=new URLSearchParams(inline?'site=gemini':location.search);
+const gemini=params.get('site')==='gemini';
+const simpleSite=gemini||params.get('site')==='deepseek';
+const parentOrigin=gemini?'https://gemini.google.com':simpleSite?'https://chat.deepseek.com':'https://chatgpt.com';
+if(simpleSite&&!gemini){
  document.body.classList.add('deepseek');
  document.querySelector('aside')!.hidden=true;
  document.querySelector('.head small')!.remove();
 }
 const source=Number(params.get('tab'));
-const initialProject=params.get('project');
-const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>document.getElementById(id) as T;
+if(gemini)view.querySelector('.head small')?.remove();
+const initialProject=inline?.project??params.get('project');
+const get=<T extends HTMLElement=HTMLButtonElement>(id:string)=>view.getElementById(id) as T;
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,label='')=>{
  const n=document.createElement(tag); n.textContent=label;return n;
 };
 const all=get<HTMLInputElement>('all'),query=get<HTMLInputElement>('query'),mode=get<HTMLSelectElement>('mode'),format=get<HTMLSelectElement>('format');
-if(deepSeek)mode.remove();
+if(simpleSite)mode.remove();
 const rows=get('rows'),groups=get('groups'),feedback=get('feedback'),run=get('run');
 let ordered:Entry[]|undefined;
 let searchTimer:number|undefined;
@@ -38,14 +46,18 @@ function request(tab:number,message:object,onPage?:(page:any[])=>void):Promise<C
  const signal=(message as {kind:string}).kind==='read'?controller.signal:listing.signal;
  return new Promise((resolve,reject)=>{
   signal.throwIfAborted();
-  const port=chrome.tabs.connect(tab,{name:'ck-batch',frameId:0});
+  const m=message as {kind:string,project?:string};
+  if(inline&&m.kind!=='read'&&!m.project){
+   onPage?.(localRows(m.kind));resolve(undefined!);return;
+  }
+  const port=inline?chrome.runtime.connect({name:'ck-gemini'}):chrome.tabs.connect(tab,{name:'ck-batch',frameId:0});
   let timeout:number;
   const stop=(error?:string,data?:Conversation)=>{
    clearTimeout(timeout);signal.removeEventListener('abort',abort);port.disconnect();
    if(error)reject(Error(error));else resolve(data!);
   };
   const abort=()=>stop('已取消');
-  const reset=()=>{clearTimeout(timeout);timeout=window.setTimeout(()=>stop('读取超时，请刷新后重试'),onPage?20000:120000)};
+  const reset=()=>{clearTimeout(timeout);timeout=window.setTimeout(()=>stop('读取超时，请刷新后重试'),inline?95000:onPage?20000:120000)};
   reset();signal.addEventListener('abort',abort);
   port.onDisconnect.addListener(()=>{void chrome.runtime.lastError;stop('请刷新原标签页后重试')});
   port.onMessage.addListener(msg=>{
@@ -118,7 +130,7 @@ function update(delta?:{project:string,by:number}){
  for(const control of [mode,format,get('clear')])control.disabled=busy;
  get('refresh').disabled=busy||loading||pending.size>0;
  get('sync').textContent=busy?'':pending.size?'正在读取项目…':loading&&entries.size?'已读取 '+entries.size+' 条':'';
- mode.hidden=deepSeek||format.value==='md';
+ mode.hidden=simpleSite||format.value==='md';
  get('close').disabled=busy;
  if(delta)return;
  groupStats.clear();groups.replaceChildren();
@@ -147,8 +159,8 @@ function update(delta?:{project:string,by:number}){
   }
   row.append(b,el('small',pending.has(id)?'…':id&&id!=='*'&&!readyProjects.has(id)?'':String(items.length)));groups.append(row);
  }
- group('*','全部对话');group('','普通对话');
- if(projects.size)groups.append(el('h2','项目'));
+ group('*','全部对话');if(!gemini)group('','普通对话');
+ if(projects.size)groups.append(el('h2',gemini?'笔记本':'项目'));
  projects.forEach((title,id)=>group(id,title));
 }
 function select(items:Entry[],on:boolean){
@@ -184,7 +196,7 @@ function paintRows(start:number){
   const row=el('label'),box=el('input'),title=el('span',e.title);
   box.type='checkbox';box.checked=chosen.has(e.id);box.disabled=busy;
   box.onchange=()=>{if(box.checked)chosen.add(e.id);else chosen.delete(e.id);if(scope==='?')draw(false);else update({project:e.project,by:box.checked?1:-1})};
-  row.className='row';title.title=deepSeek?e.title:e.title+' · '+(projects.get(e.project)||'普通对话');
+  row.className='row';title.title=simpleSite?e.title:e.title+' · '+(projects.get(e.project)||'普通对话');
   row.append(box,title,el('small',e.date.slice(0,10)));fragment.append(row);
  }
  if(!visible.length){const n=el('p',loading||pending.has(scope)?'正在读取…':'没有匹配的对话');n.className='empty';fragment.append(n)}
@@ -228,7 +240,7 @@ async function load(refresh=false){
  };
  await Promise.all([
   request(source,{kind:'list',refresh},add).catch(e=>errors.push(String(e))),
-  deepSeek?undefined:request(source,{kind:'projects'},(page:Project[])=>{
+  simpleSite&&!gemini?undefined:request(source,{kind:'projects'},(page:Project[])=>{
    for(const p of page)projects.set(p.id,p.title||projects.get(p.id)||'项目 · '+p.id.slice(-6));
    if(first&&projects.size){first=false;if(!busy)finish('')}
    update();
@@ -243,15 +255,17 @@ async function load(refresh=false){
 }
 async function read(e:Entry,live:boolean){
  const message={kind:'read',id:e.id,live};
- if(deepSeek||!live)return request(source,message);
- const url=parentOrigin+'/c/'+e.id;
+ if(inline||!gemini&&(simpleSite||!live))return request(source,message);
+ const url=parentOrigin+(gemini?e.id:'/c/'+e.id);
  const origin=await chrome.tabs.get(source);
  const tab=await chrome.tabs.create({url,active:false,windowId:origin.windowId});
  try{
   for(let i=0;i<100;i++){
    controller.signal.throwIfAborted();
    await wait(250);
-   if((await chrome.tabs.get(tab.id!)).status!=='complete')continue;
+   const loaded=await chrome.tabs.get(tab.id!);
+   if(loaded.status!=='complete')continue;
+   if(gemini&&loaded.url&&new URL(loaded.url).pathname!==e.id)throw Error('请检查 Gemini 登录账号和对话地址');
    // document_idle can run after the tab has already reported complete.
    const ready=await chrome.tabs.sendMessage(tab.id!,{type:'CK_STATUS',summary:true},{frameId:0}).catch(()=>null);
    if(ready?.ok)return await request(tab.id!,message);
@@ -296,8 +310,26 @@ async function start(){
  const links:Link[]=[],errors:Entry[]=[];
  let worker:Worker|undefined;
  // Acknowledge every file before queuing another to bound memory.
+ const blocks:BlobPart[]=[];
+ const zip=inline?new Zip((error,chunk)=>{if(error)throw error;blocks.push(chunk.slice().buffer)}):null;
  const send=(file?:{name:string,text:string})=>new Promise<Blob>((resolve,reject)=>{
   signal.throwIfAborted();
+  if(zip){
+   if(!file){zip.end();resolve(new Blob(blocks,{type:'application/zip'}));return}
+   const stream=new ZipDeflate(file.name,{level:3});zip.add(stream);
+   // Yield between chunks so cancellation and progress stay responsive.
+   const write=async()=>{
+    let start=0;
+    while(start+131072<file.text.length){
+     let end=start+131072;
+     if(/[\uD800-\uDBFF]/.test(file.text[end-1]))end--;
+     stream.push(strToU8(file.text.slice(start,end)),false);
+     start=end;await wait(0);signal.throwIfAborted();
+    }
+    stream.push(strToU8(file.text.slice(start)),true);
+   };
+   void write().then(()=>resolve(undefined!),reject);return;
+  }
   worker??=new Worker(new URL('./zip-worker.ts',import.meta.url),{type:'module'});
   const stop=()=>reject(signal.reason);
   signal.addEventListener('abort',stop,{once:true});
@@ -311,19 +343,19 @@ async function start(){
   };
   worker!.postMessage(file);
  });
- const folders=new Map<string,string>([['',deepSeek?'DeepSeek':'普通对话']]);
+ const folders=new Map<string,string>([['',gemini?'Gemini':simpleSite?'DeepSeek':'普通对话']]);
  const unique=(name:string,used:Set<string>)=>{
   let key=name,i=1;
   while(used.has(key.toLowerCase()))key=name+' ('+(++i)+')';
   used.add(key.toLowerCase());return key;
  };
- const names=new Set<string>(),dirs=new Set(['普通对话']);
+ const names=new Set<string>(),dirs=new Set(folders.values());
  let reason='';
  try{
   progress('正在导出',tasks[0].title,1,tasks.length);
   const {renderHtmlAsync,renderMarkdown,safeFilename}=await import('./exporters');
   // Only fast exports overlap reads. Live mode owns a background tab.
-  const live=!deepSeek&&html&&mode.value==='live';
+  const live=gemini||!simpleSite&&html&&mode.value==='live';
   const fetchOne=(entry:Entry)=>read(entry,live).then(data=>({data}),error=>({error}));
   let pendingRead:ReturnType<typeof fetchOne>|undefined;
   let halted=false;
@@ -341,7 +373,7 @@ async function start(){
     const result=await current;
     if('error' in result)throw result.error;
     const data=result.data;
-    if(deepSeek)data.title=e.title;
+    if(simpleSite)data.title=e.title;
     signal.throwIfAborted();
     if(!folders.has(e.project))folders.set(e.project,unique(safeFilename(projects.get(e.project)||'项目','md').slice(0,-3).replace(/[. ]+$/,'')||'项目',dirs));
     const folder=folders.get(e.project)!;
@@ -366,17 +398,22 @@ async function start(){
    progress('等待保存');
    const url=URL.createObjectURL(archive);
    try{
+    if(inline){
+     const a=el('a');a.href=url;a.download='ChatKeeper-'+new Date().toLocaleDateString('sv-SE')+'.zip';a.click();
+    }else{
     const id=await chrome.downloads.download({url,filename:'ChatKeeper-'+new Date().toLocaleDateString('sv-SE')+'.zip',saveAs:true});
     for(;;){
      const [item]=await chrome.downloads.search({id});
-     if(item?.state==='complete')break;
+    if(item?.state==='complete' && item.exists!==false)break;
+    if(item?.state==='complete')throw Error('文件已移除');
      if(!item||item.state==='interrupted')throw Error('文件未保存');
      await wait(300);
     }
    }
-   finally{URL.revokeObjectURL(url)}
+    if(!errors.length)exportCompleted(inline?.dialog ?? document.body,()=>!busy && !listing.signal.aborted,inline?url:undefined);
+   }finally{if(inline)setTimeout(()=>URL.revokeObjectURL(url),60000);else URL.revokeObjectURL(url)}
   }
-  finish(links.length?'已保存 '+links.length+' 份对话':'导出失败',errors.length?'warning':'success');
+  finish(links.length?(inline?'已生成 ':'已保存 ')+links.length+' 份对话':'导出失败',errors.length?'warning':'success');
   if(errors.length){
    const retry=el('button','重试 '+errors.length+' 项');
    retry.onclick=()=>{chosen.clear();errors.forEach(e=>{if(entries.has(e.id))chosen.add(e.id)});void start()};
@@ -398,17 +435,21 @@ get('clear').onclick=()=>{selectAfter.clear();chosen.clear();if(scope==='?')scop
 run.onclick=()=>void start();get('refresh').onclick=()=>void load(true);
 function dismiss(){
  if(busy)return;
+ clearTimeout(searchTimer);clearTimeout(hideNotice);
  controller.abort();
  listing.abort();
- if(parent===window)window.close();
+ if(inline)inline.close();
+ else if(parent===window)window.close();
  else parent.postMessage('ck-close',parentOrigin);
 }
 get('close').onclick=dismiss;
-window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!query.value)dismiss()});
-window.addEventListener('message',e=>{
+if(inline)inline.dialog.oncancel=e=>{e.preventDefault();if(busy)controller.abort();else dismiss()};
+else window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!query.value)dismiss()});
+if(!inline)window.addEventListener('message',e=>{
  if(e.source===parent&&e.origin===parentOrigin&&e.data==='ck-dismiss')dismiss();
 });
 async function init(){
+ if(inline)return load();
  const key=location.hash.slice(1);
  if(parent!==window||key){
   if(!key.startsWith('batch:'))throw Error('授权失效');

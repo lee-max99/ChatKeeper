@@ -91,7 +91,7 @@ it.each(['md', 'html'])('snapshots the selection before an outline read complete
   });
   controls.start('outline'); (root.getElementById('download-format') as HTMLSelectElement).value = format;
   controls.start('download'); job = { ok: true, state: 'done', data }; await vi.advanceTimersByTimeAsync(200);await vi.dynamicImportSettled();
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls.map(([message]) => (message as {type:string}).type)).toEqual(['DOWNLOAD','DOWNLOAD_STATUS','CK_SUPPORT_SUCCESS']);
   expect(send.mock.calls[0][0]).toMatchObject({ content: expect.stringContaining('所选提问') });
   expect(send.mock.calls[0][0]).toMatchObject({ content: expect.stringContaining('所选回答') });
   expect((send.mock.calls[0][0] as { content: string }).content).not.toContain('未选提问');
@@ -118,7 +118,8 @@ it('lets a download join an automatic outline read and saves once without prepar
   controls.start('download');
   job = { ok: true, state: 'done', data: { title: '当前会话', url: location.href, exportedAt: '', warnings: [], messages: [{ id: 'u', stable: true, role: 'user', html: '', markdown: '完整保存记录' }] } };
   await vi.advanceTimersByTimeAsync(200);
-  expect(preparations).toBe(1); expect(ready).toHaveBeenCalledOnce(); expect(send).toHaveBeenCalledTimes(2);
+  expect(preparations).toBe(1); expect(ready).toHaveBeenCalledOnce();
+  expect(send.mock.calls.map(([message]) => (message as {type:string}).type)).toEqual(['DOWNLOAD','DOWNLOAD_STATUS','CK_SUPPORT_SUCCESS']);
   expect(send.mock.calls[0][0]).toMatchObject({ type: 'DOWNLOAD', format: 'html', content: expect.stringContaining('完整保存记录') });
   controls.reset();
 });

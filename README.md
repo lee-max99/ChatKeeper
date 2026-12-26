@@ -4,7 +4,7 @@
 
 # ChatKeeper
 
-**给 ChatGPT 和 DeepSeek 加个提问目录，把想留的对话存到本地。**
+**给 ChatGPT、DeepSeek 和 Gemini 加个提问目录，把想留的对话存到本地。**
 
 [![下载最新版本](https://img.shields.io/github/v/release/lee-max99/ChatKeeper?style=for-the-badge&label=Download&color=0969da)](https://github.com/lee-max99/ChatKeeper/releases/latest)
 
@@ -20,7 +20,7 @@
 
 ## ✨ 界面预览
 
-ChatKeeper 支持 Chrome 和 Edge。登录 ChatGPT 或 DeepSeek 网页版就能用，无需 API Key。
+ChatKeeper 支持 Chrome 和 Edge。登录 ChatGPT、DeepSeek 或 Gemini 网页版就能用，无需 API Key。
 
 | 工具栏弹窗 | 页面提问目录 |
 | :---: | :---: |
@@ -37,6 +37,20 @@ ChatKeeper 支持 Chrome 和 Edge。登录 ChatGPT 或 DeepSeek 网页版就能�
 点击左侧的项目名可以查看其中的对话。勾选项目名前的复选框，就能一次选中整个项目里的对话。也可以只勾选右侧的几条。
 
 ![选中 STM32 开发项目及其中的两条对话](./docs/images/project.png)
+
+### Gemini 对话与笔记本
+
+在 [Gemini](https://gemini.google.com/) 打开一段对话，点开右侧的提问目录，选择 Markdown 或 HTML，点击「导出本页」。
+
+<img src="./docs/images/gemini-single.png" alt="Gemini 提问目录与单篇导出" width="320" />
+
+**批量导出**　展开 Gemini 侧栏，在插件工具栏里点击「批量导出」。勾选已加载的对话，点击「导出 ZIP」。
+
+![批量导出四条 Gemini 对话](./docs/images/gemini-batch.png)
+
+**按笔记本导出**　点击左侧的笔记本名称查看对话。勾选笔记本名称前的复选框，可以一次选中其中的对话。
+
+![导出 Gemini 设计笔记本中的两条对话](./docs/images/gemini-notebook.png)
 
 ### 离线查找对话
 
@@ -64,7 +78,7 @@ ChatKeeper 支持 Chrome 和 Edge。登录 ChatGPT 或 DeepSeek 网页版就能�
 1. 在 [Releases](https://github.com/lee-max99/ChatKeeper/releases/latest) 下载 `ChatKeeper-版本号.zip`，解压到一个固定目录。
 2. 打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的目录。
-4. 刷新已打开的 [ChatGPT](https://chatgpt.com/) 或 [DeepSeek](https://chat.deepseek.com/) 页面。
+4. 刷新已打开的 [ChatGPT](https://chatgpt.com/)、[DeepSeek](https://chat.deepseek.com/) 或 [Gemini](https://gemini.google.com/) 页面。
 
 ### 更新插件
 

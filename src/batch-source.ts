@@ -1,3 +1,4 @@
+import {isGemini,geminiList,stableGemini,notebookRows} from './gemini';
 import {deepSeekHistory,listDeepSeek} from './deepseek-api';
 import {isDeepSeek,readDeepSeek,deepSeekNodes,collectDeepSeek} from './deepseek';
 import {readConversation} from './conversation-api';
@@ -161,12 +162,19 @@ async function readSession(id:string,signal:AbortSignal){
 
 export function mountBatch(){
  chrome.runtime.onConnect.addListener(port=>{
-  if(port.name!=='ck-batch'||port.sender?.id!==chrome.runtime.id||port.sender.url?.split('?')[0]!==chrome.runtime.getURL('batch.html'))return;
+  if(port.name==='ck-gemini-child'&&isGemini()&&port.sender?.id===chrome.runtime.id&&!port.sender.tab){
+   // Background worker relaying a single read.
+  }else if(port.name!=='ck-batch'||port.sender?.id!==chrome.runtime.id||port.sender.url?.split('?')[0]!==chrome.runtime.getURL('batch.html'))return;
   const ctrl=new AbortController(),signal=ctrl.signal;
   port.onDisconnect.addListener(()=>ctrl.abort());
   const send=(data:unknown)=>{if(!signal.aborted)port.postMessage(data)};
   port.onMessage.addListener(async({kind,id,project='',live,refresh=false})=>{
    try{
+    if(isGemini()){
+     if(kind==='list'){send({rows:project?await notebookRows(project,signal):geminiList()});send({done:true});return}
+     if(kind!=='read')throw Error('无效对话');
+     send({done:true,data:await stableGemini(id,signal)});return;
+    }
     if(isDeepSeek()){
      if(kind==='list'){
        let received=false;

@@ -1,0 +1,38 @@
+:host {
+  position: absolute; inset: 0; z-index: 10; display: grid; place-items: center;
+  padding: 6px; overflow: auto; background: #1120363d; backdrop-filter: blur(2px);
+  font: 13px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color: var(--ink,#17253b); --surface: var(--paper,var(--solid,#fff)); --rose: #d74e6c;
+}
+* { box-sizing: border-box }
+section {
+  position: relative; width: min(288px,100%); border-radius: 16px; background: var(--surface);
+  box-shadow: 0 12px 38px #0d1d392a; padding: 20px 16px 13px; text-align: center; outline: none;
+}
+h2 { margin: 0; font-size: 16px; line-height: 24px; letter-spacing: -.25px; font-weight: 600 }
+p { margin: 5px 0 17px; font-size: 12px; color: var(--muted,#617287) }
+svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.seal { display: grid; place-items: center; width: 38px; height: 38px; margin: 0 auto 10px; border-radius: 50%; background: #d74e6c18; color: var(--rose) }
+.seal svg { width: 21px; height: 21px; fill: currentColor }
+button { background: none; color: inherit; border: 0; border-radius: 10px; padding: 0; font: inherit; cursor: pointer }
+button:hover { filter: brightness(1.08) }
+button:focus-visible { outline: 2px solid var(--accent,#086be5); outline-offset: 2px }
+.exit { display: grid; place-items: center; position: absolute; right: 8px; top: 8px; width: 30px; height: 30px; color: var(--muted) }
+.actions { display: grid; grid-template-columns: 1fr 1.14fr; gap: 8px }
+.exit:hover,.actions button { background: var(--hover,var(--wash,#edf4fb)) }
+.actions button { height: 35px; font-weight: 500 }
+.actions .agree { background: #086be5; color: white }
+.mute { font-size: 12px; color: var(--muted); margin-top: 8px; padding: 5px 10px }
+.mute:hover { color: inherit }
+.tip { padding: 13px 15px 17px }
+.tip .exit { left: 8px; top: 10px }
+.tip h2 { font-size: 14px }
+.frame { max-width: 100%; width: 202px; margin: 11px auto 12px; padding: 9px; border: 1px solid #e7ebf2; border-radius: 14px; background: white; color: #17253b }
+.crop { position: relative; overflow: hidden; aspect-ratio: 1 }
+.crop img { position: absolute; width: 245.17%; max-width: none; left: -72.48%; top: -39.29% }
+.tip p { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0 }
+.tip p svg { color: var(--rose); width: 14px; height: 14px }
+@media (prefers-reduced-motion:no-preference) {
+  section { animation: enter .16s ease-out }
+  @keyframes enter { from {opacity:0;transform:translateY(3px)} }
+}

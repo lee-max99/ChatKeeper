@@ -9,7 +9,7 @@ it.each([
 ])('reports the actual browser failure after a download ID was returned: $error', async item => {
   vi.resetModules(); let listener: any;
   vi.stubGlobal('chrome', {
-    runtime: { id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
+    runtime: { onConnect: {addListener:vi.fn()}, id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
     downloads: { download: async () => 7, search: async () => [{ id: 7, byExtensionId: 'keeper', ...item }] },
   });
   await import('../src/background');
@@ -20,7 +20,7 @@ it.each([
 it('does not acknowledge success if the browser returns no download ID', async () => {
   vi.resetModules(); let listener: any;
   vi.stubGlobal('chrome', {
-    runtime: { id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
+    runtime: { onConnect: {addListener:vi.fn()}, id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
     downloads: { download: async () => undefined },
   });
   await import('../src/background');
@@ -31,7 +31,7 @@ it('does not acknowledge success if the browser returns no download ID', async (
 it('does not expose download records owned by another extension', async () => {
   vi.resetModules(); let listener: any;
   vi.stubGlobal('chrome', {
-    runtime: { id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
+    runtime: { onConnect: {addListener:vi.fn()}, id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
     downloads: { search: async () => [{ id: 7, byExtensionId: 'another', filename: 'private-file.txt', state: 'complete' }] },
   });
   await import('../src/background');
@@ -43,7 +43,7 @@ it('accepts the floating page export and rejects other sites, frames and extensi
   let listener: any;
   const saved: Array<{ filename: string; url: string }> = [];
   vi.stubGlobal('chrome', {
-    runtime: { id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
+    runtime: { onConnect: {addListener:vi.fn()}, id: 'keeper', getURL: (path: string) => `chrome-extension://keeper/${path}`, onMessage: { addListener: (fn: any) => { listener = fn; } } },
     downloads: { download: async (options: { filename: string; url: string }) => { saved.push(options); return 1; } },
   });
   await import('../src/background');

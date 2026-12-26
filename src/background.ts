@@ -1,9 +1,45 @@
 import { imageResponseData, trustedImageUrl } from './image-fetch';
+import { updateSupport } from './support-policy';
+
+// Gemini's inline ZIP uses an anchor, so only match the exact local blob URL.
+async function savedGeminiZip(url: string) {
+  if (!/^blob:https:\/\/gemini\.google\.com\/[\da-f-]{36}$/i.test(url)) return false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const [item] = await chrome.downloads.search({url, limit: 1});
+    if (item?.state === 'complete') return item.exists !== false;
+    if (item?.state === 'interrupted') return false;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  return false;
+}
+
+async function supportRequest(type: string, blob?: string) {
+  if (type === 'CK_SUPPORT_IMAGE') {
+    const response = await fetch(chrome.runtime.getURL('wechat-tip.jpg'));
+    if (!response.ok) return {};
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return { image: 'data:image/jpeg;base64,' + btoa(binary) };
+  }
+  if (blob !== undefined && !await savedGeminiZip(blob)) return {};
+  return { invite: await updateSupport(type === 'CK_SUPPORT_MUTE') };
+}
 const imageRequests = new Map<string,AbortController>();
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if (['CK_SUPPORT_SUCCESS','CK_SUPPORT_MUTE','CK_SUPPORT_IMAGE'].includes(request?.type)) {
+    const url = sender.url || '';
+    const internal = url === chrome.runtime.getURL('popup.html') || url.split(/[?#]/)[0] === chrome.runtime.getURL('batch.html');
+    const page = sender.frameId === 0 && sender.tab?.id !== undefined &&
+      /^https:\/\/(chatgpt\.com|chat\.deepseek\.com|gemini\.google\.com)\//.test(url);
+    if (sender.id !== chrome.runtime.id || !(internal || page) ||
+        (request.blob !== undefined && !url.startsWith('https://gemini.google.com/'))) return false;
+    void supportRequest(request.type, request.blob).then(respond, () => respond({}));
+    return true;
+  }
   if (!['DOWNLOAD', 'DOWNLOAD_STATUS', 'FETCH_IMAGE', 'CANCEL_IMAGE', 'CK_CROP'].includes(request?.type)) return false;
   let fromPage = false;
-  try { const url = new URL(sender.url || ''); fromPage = sender.tab?.id !== undefined && sender.frameId === 0 && (url.origin === 'https://chatgpt.com' || (url.origin==='https://chat.deepseek.com' && ['DOWNLOAD','DOWNLOAD_STATUS'].includes(request.type))); } catch { /* Reject invalid origins. */ }
+  try { const url = new URL(sender.url || ''); fromPage = sender.tab?.id !== undefined && sender.frameId === 0 && (url.origin === 'https://chatgpt.com' || (['https://chat.deepseek.com','https://gemini.google.com'].includes(url.origin) && ['DOWNLOAD','DOWNLOAD_STATUS'].includes(request.type))); } catch { /* Reject invalid origins. */ }
   if (sender.id !== chrome.runtime.id || (sender.url !== chrome.runtime.getURL('popup.html') && !fromPage)) {
     respond({ ok: false, error: '无效的下载来源。' }); return false;
   }
@@ -103,3 +139,43 @@ async function cropTab(sender: chrome.runtime.MessageSender, region: Record<stri
     });
   } finally { bitmap.close(); }
 }
+
+// Only accept requests from our isolated Gemini script. Never accept a tab ID or arbitrary URL.
+chrome.runtime.onConnect.addListener(client=>{
+ const sender=client.sender;
+ if(client.name!=='ck-gemini'||sender?.id!==chrome.runtime.id||sender.frameId!==0||
+    !sender.tab?.id||sender.origin!=='https://gemini.google.com')return;
+ let closed=false,started=false,child:number|undefined,remote:chrome.runtime.Port|undefined;
+ const release=async()=>{
+  closed=true;remote?.disconnect();
+  if(child===undefined)return;
+  const tab=await chrome.tabs.get(child).catch(()=>undefined);
+  if(tab&&!tab.active&&(!tab.url||tab.url.startsWith('https://gemini.google.com/')))await chrome.tabs.remove(child).catch(()=>{});
+ };
+ client.onDisconnect.addListener(()=>void release());
+ client.onMessage.addListener(async message=>{
+  if(started)return;
+  started=true;
+  try{
+   const path=message.kind==='read'?message.id:message.project;
+   if(typeof path!=='string'||!/^\/(?:u\/\d+\/)?(?:app|(?:app\/)?(?:notebooks?|projects?))\/[\w-]+\/?$/.test(path))throw Error('无效的会话地址');
+   const tab=await chrome.tabs.create({windowId:sender.tab!.windowId,active:false,url:'https://gemini.google.com'+path});
+   child=tab.id!;
+   if(closed)return void release();
+   for(let i=0;i<100&&!closed;i++){
+    await new Promise(r=>setTimeout(r,250));
+    if(closed)return;
+    const state=await chrome.tabs.get(child);
+    if(state.status!=='complete')continue;
+    if(state.url&&new URL(state.url).pathname!==path)throw Error('请检查 Gemini 账号或项目地址');
+    const ready=await chrome.tabs.sendMessage(child,{type:'CK_STATUS',summary:true},{frameId:0}).catch(()=>null);
+    if(!ready?.ok||closed)continue;
+    remote=chrome.tabs.connect(child,{name:'ck-gemini-child',frameId:0});
+    remote.onMessage.addListener(m=>{if(!closed)client.postMessage(m)});
+    remote.onDisconnect.addListener(()=>{void chrome.runtime.lastError;if(!closed)client.disconnect();void release()});
+    remote.postMessage(message);return;
+   }
+   throw Error('页面加载超时');
+  }catch(e){if(!closed)client.postMessage({error:String(e)})}
+ });
+});

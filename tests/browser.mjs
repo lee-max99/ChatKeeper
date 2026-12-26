@@ -167,7 +167,31 @@ try {
     assert.doesNotMatch(content.split('<script')[0],/不要保存侧栏|复制代码/);
     if(fmt==='md')assert.match(content,/## DeepSeek/);
   }
+  await ds.waitForFunction(async()=> (await chrome.storage.local.get('supportPreferences')).supportPreferences?.successes===2);
+  await worker.evaluate(async()=>{
+    await chrome.storage.local.set({supportPreferences:{successes:5}});
+    self.originalRandom=Math.random; Math.random=()=>0;
+  });
+  await download(ds,'md');
+  await ds.waitForFunction(()=>!!document.querySelector('ck-support'));
+  await worker.evaluate(()=>{Math.random=self.originalRandom});
+  await ds.screenshot({path:'artifacts/support-invite.png'});
+  await ds.evaluate(()=>chrome.dom.openOrClosedShadowRoot(document.querySelector('ck-support')).querySelector('.agree').click());
+  await ds.waitForFunction(()=>chrome.dom.openOrClosedShadowRoot(document.querySelector('ck-support')).querySelector('img')?.naturalWidth===1167);
+  await ds.screenshot({path:'artifacts/support-wechat.png'});
+  await ds.evaluate(()=>chrome.dom.openOrClosedShadowRoot(document.querySelector('ck-support')).querySelector('.exit').click());
+  assert.ok(await ds.evaluate(()=>!document.querySelector('main').inert && document.querySelector('input[value=md]').checked));
+  await worker.evaluate(()=>chrome.storage.local.set({supportPreferences:{successes:6,lastShown:Date.now()-7*86400000}}));
+  await worker.evaluate(()=>{Math.random=()=>0});
+  await download(ds,'md');
+  await ds.waitForFunction(()=>!!document.querySelector('ck-support'));
+  await worker.evaluate(()=>{Math.random=self.originalRandom});
+  await ds.evaluate(()=>chrome.dom.openOrClosedShadowRoot(document.querySelector('ck-support')).querySelector('.mute').click());
+  await ds.waitForFunction(async()=> (await chrome.storage.local.get('supportPreferences')).supportPreferences?.muted);
+  await ds.locator('#support').click();
+  await ds.waitForFunction(()=>chrome.dom.openOrClosedShadowRoot(document.querySelector('ck-support')).querySelector('img')?.naturalWidth===1167);
   await ds.close();
+  report.push('Support invitation, QR, return, permanent opt-out and manual entry passed.');
   report.push('DeepSeek two-turn HTML and Markdown toolbar downloads passed.');
   await source.goto('https://chatgpt.com/c/export-fixture');
   let popup = await openPopup();
@@ -701,7 +725,7 @@ try {
   await source.goto('https://example.com/');
   popup = await openPopup();
   assert.equal(await popup.locator('#export').isDisabled(), true);
-  assert.equal(await popup.locator('#status').textContent(),'请打开 ChatGPT 或 DeepSeek 的页面再进行导出');
+  assert.equal(await popup.locator('#status').textContent(),'请打开 ChatGPT、DeepSeek 或 Gemini 的页面再进行导出');
   report.push('Streaming responses and unsupported websites are blocked.');
   assert.deepEqual(errors, []);
   await writeFile('artifacts/browser-report.json', JSON.stringify({ browser: context.browser()?.version(), fixtureOnly: true, status: 'passed', results: report, errors }, null, 2));
